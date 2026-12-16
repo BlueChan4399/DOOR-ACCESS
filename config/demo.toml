@@ -1,0 +1,17 @@
+mode = "demo"
+data_dir = "../.local/demo"
+
+[web]
+host = "127.0.0.1"
+port = 8000
+
+[policy]
+site_building = "模型楼"
+late_start = "00:00"
+late_end = "06:00"
+demo_always_late = true
+permit_seconds = 120
+command_seconds = 15
+door_confirm_seconds = 15
+door_reminder_seconds = 30
+door_alarm_seconds = 120

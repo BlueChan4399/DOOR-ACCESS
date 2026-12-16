@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+{% block title %}人员与凭证 · 宿舍门禁{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div><a class="back-link" href="{{ url_for('roster') }}">人员管理</a><h1>{{ '添加人员' if creating else student.name }}</h1></div>
+  {% if not creating %}
+  <form method="post" action="{{ url_for('enable_student', student_id=student.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input type="hidden" name="enabled" value="{{ 0 if student.enabled else 1 }}">
+    <button>{{ '停用通行' if student.enabled else '启用通行' }}</button>
+  </form>
+  {% endif %}
+</header>
+<div class="two-column">
+  <section class="panel">
+    <h2>人员资料</h2>
+    <form method="post" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      {% if creating %}
+      <label>学号<input name="student_id" value="{{ student.student_id or '' }}" maxlength="32" required></label>
+      {% else %}<p class="muted">学号 {{ student.id }}</p>{% endif %}
+      <div class="form-grid">
+        {% for name, label in [('name', '姓名'), ('building', '楼栋'), ('room', '宿舍'), ('department', '学院')] %}
+        <label>{{ label }}<input name="{{ name }}" value="{{ student[name]|default('') }}" maxlength="60" required></label>
+        {% endfor %}
+      </div>
+      <label>卡号<input name="card" value="{{ student.card or '' }}" maxlength="50" id="card-value" autocomplete="off"></label>
+      <div class="row-form">
+        <button type="button" id="recent-card" data-url="{{ url_for('recent_card') }}">填入最近刷到的卡</button>
+        <span id="card-result" role="status"></span>
+      </div>
+      <button class="primary">保存资料</button>
+    </form>
+  </section>
+  {% if not creating %}
+  <section class="panel" data-face-url="{{ url_for('face_status', student_id=student.id) }}">
+    <h2>人脸特征</h2>
+    <p>请本人站到门口摄像头前，录入时保持单人入镜。</p>
+    <p class="notice" id="face-progress" role="status">等待采集。</p>
+    <form class="stack" action="{{ url_for('face_action', student_id=student.id) }}" method="post">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <label class="check"><input type="checkbox" name="consent" value="yes">本人已同意本次采集</label>
+      <div class="row-form">
+        <button class="primary" name="action" value="enroll">开始录入</button>
+        <button name="action" value="cancel">取消</button>
+        <button class="danger" name="action" value="delete" data-confirm="删除该人员已存的人脸特征？">删除特征</button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

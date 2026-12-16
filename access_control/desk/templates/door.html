@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}门口屏 · 宿舍门禁{% endblock %}
+{% block body_class %}kiosk-body{% endblock %}
+{% block layout %}
+<main class="kiosk" data-door-url="{{ url_for('kiosk_state') }}">
+  <header class="kiosk-top">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>宿舍门禁</div>
+    <span id="clock">{{ status.time }}</span>
+  </header>
+  <section class="kiosk-center">
+    <div class="door-symbol" aria-hidden="true"><span></span></div>
+    <p class="kiosk-door" id="door-position">{{ status.door_label }}</p>
+    <h1 id="door-message" data-level="{{ status.level }}" aria-live="polite">{{ status.message }}</h1>
+    <p id="door-hint">请正对摄像头或刷卡</p>
+  </section>
+  <footer class="kiosk-bottom">
+    <span id="time-mode">{{ '晚归时段 · 自动登记' if status.late else '常规通行' }}</span>
+  </footer>
+</main>
+{% endblock %}

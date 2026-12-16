@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% block title %}晚归登记 · 宿舍门禁{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div><h1>晚归登记</h1><p>每位学生每晚保留一条记录。</p></div>
+  {% if g.account.role != 'counselor' %}<a class="button" href="{{ url_for('export_csv', **filters) }}">导出 CSV</a>{% endif %}
+</header>
+<section class="panel">
+  <form class="filters" method="get">
+    {% with first=filters.first, last=filters.last %}{% include 'dates.html' %}{% endwith %}
+    <label>楼栋<input name="building" value="{{ filters.building }}" maxlength="60" placeholder="全部"></label>
+    <label>学院<input name="department" value="{{ filters.department }}" maxlength="60" placeholder="全部"></label>
+    <label>识别方式<select name="method"><option value="">全部</option>
+      {% for value, label in method_label.items() if value != 'demo_face' or demo %}
+        <option value="{{ value }}"{% if filters.method == value %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select></label>
+    <button class="primary">筛选</button>
+  </form>
+  {% if limited %}<p class="muted">当前显示最近 200 条，缩小日期范围可查看更多记录。</p>{% endif %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>晚归日期</th><th>学号 / 姓名</th><th>楼栋 / 宿舍</th><th>学院</th><th>登记时间</th><th>来源</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+      <tr><td class="nowrap">{{ row.night }}</td><td>{{ row.name }} <small>{{ row.student_id }}</small></td>
+      <td>{{ row.building }} · {{ row.room }}</td><td>{{ row.department }}</td><td class="nowrap">{{ row.created_at|stamp }}</td>
+      <td>{{ method_label[row.method] }}{% if row.note %}<small>{{ row.note }}</small>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="6" class="empty">该范围暂无晚归登记</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% if g.account.role != 'counselor' %}
+<section class="panel">
+  <details>
+    <summary>宿管补录</summary>
+    <form class="filters" method="post" action="{{ url_for('manual_registration') }}">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <label>晚归日期<input type="date" name="night" value="{{ filters.last }}" required></label>
+      <label>学号<input name="student_id" maxlength="32" required></label>
+      <label>备注<input name="note" maxlength="200" placeholder="可选"></label>
+      <button>保存补录</button>
+    </form>
+  </details>
+</section>
+{% endif %}
+{% endblock %}

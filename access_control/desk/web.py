@@ -1,0 +1,382 @@
+from __future__ import annotations
+
+import csv
+import hmac
+import io
+import secrets
+import time
+from collections import deque
+from datetime import date, timedelta
+from functools import wraps
+from threading import Lock
+
+from flask import Flask, Response, abort, flash, g, redirect, render_template, request, session, url_for
+
+from ..demo import DEMO_CARDS
+from .policy import UserError, local_stamp
+from .reports import EVENT_LABELS
+
+METHOD = {"face": "人脸", "demo_face": "演示人脸", "rfid": "刷卡", "staff": "宿管补录"}
+KIND = {"auto": "自动登记", "manual": "宿管补录"}
+COMMAND = {
+    "queued": "待执行", "running": "执行中", "completed": "动作完成", "covered": "沿用开门窗口",
+    "expired": "已过期", "rejected": "已拒绝", "fault": "执行故障", "unknown": "结果未知",
+}
+DEVICE = {"camera": "人脸摄像头", "rfid": "RFID 读卡器", "reed": "门磁", "beams": "通行光束",
+          "servo": "舵机", "signals": "LED / 蜂鸣器"}
+HEALTH = {"online": "在线", "off": "未启用", "simulated": "模拟", "error": "故障", "starting": "启动中"}
+DOOR = {"open": "门已打开", "closed": "门已关好", "unknown": "门状态待确认", "disabled": "门磁未启用"}
+ROLE = {"admin": "管理员", "manager": "宿管", "counselor": "辅导员"}
+
+
+class LoginAttempts:
+    def __init__(self):
+        self.entries = {}
+        self.lock = Lock()
+
+    def allow(self, address):
+        now = time.monotonic()
+        with self.lock:
+            if len(self.entries) >= 1024:
+                self.entries = {ip: attempts for ip, attempts in self.entries.items() if now - attempts[-1] < 60}
+                if address not in self.entries and len(self.entries) >= 1024:
+                    return False
+            attempts = self.entries.setdefault(address, deque())
+            while attempts and attempts[0] <= now - 60:
+                attempts.popleft()
+            if len(attempts) >= 8:
+                return False
+            attempts.append(now)
+            return True
+
+    def clear(self, address):
+        with self.lock:
+            self.entries.pop(address, None)
+
+
+def create_app(runtime, secret):
+    app = Flask(__name__)
+    app.config.update(
+        SECRET_KEY=secret, SESSION_COOKIE_NAME="door_model_session", SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=runtime.config.web["secure_cookie"],
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=8), SESSION_REFRESH_EACH_REQUEST=False,
+        MAX_CONTENT_LENGTH=32_768,
+    )
+    people, reports, service = runtime.people, runtime.reports, runtime.service
+    attempts = LoginAttempts()
+
+    def staff(*roles):
+        def check(view):
+            @wraps(view)
+            def wrapped(*args, **kwargs):
+                if not g.account:
+                    return redirect(url_for("login"))
+                if roles and g.account["role"] not in roles:
+                    abort(403)
+                return view(*args, **kwargs)
+            return wrapped
+        return check
+
+    def csrf():
+        if not session.get("csrf"):
+            session["csrf"] = secrets.token_urlsafe(24)
+        return session["csrf"]
+
+    def signature(account):
+        return hmac.new(secret.encode(), account["password_hash"].encode(), "sha256").hexdigest()
+
+    @app.before_request
+    def load_session():
+        g.account = None
+        username = session.get("username")
+        if username:
+            account = people.account(username)
+            if account is not None and hmac.compare_digest(session.get("revision", ""), signature(account)):
+                g.account = account
+            else:
+                session.clear()
+        if request.method == "POST":
+            token = session.get("csrf")
+            if not token or not hmac.compare_digest(token, request.form.get("csrf", "")):
+                abort(400, "页面已失效，请刷新后重试。")
+
+    @app.after_request
+    def headers(response):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+        )
+        if request.endpoint != "static":
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.context_processor
+    def labels():
+        return dict(csrf=csrf, demo=runtime.config.demo, method_label=METHOD, kind_label=KIND,
+                    event_label=EVENT_LABELS, command_label=COMMAND, device_label=DEVICE,
+                    health_label=HEALTH, door_label=DOOR, role_label=ROLE)
+
+    @app.template_filter("stamp")
+    def stamp(value):
+        return local_stamp(value).strftime("%m-%d %H:%M:%S") if value is not None else "—"
+
+    @app.errorhandler(400)
+    @app.errorhandler(403)
+    @app.errorhandler(404)
+    def error_page(error):
+        message = {400: "请求已失效，请返回上一页后刷新。", 403: "当前账号无权访问此页面。",
+                   404: "没有找到此页面。"}[error.code]
+        return render_template("error.html", message=message), error.code
+
+    def today():
+        return service.nights.report_day(service.clock())
+
+    def dates(raw_first, raw_last):
+        try:
+            first = date.fromisoformat(raw_first or today())
+            last = date.fromisoformat(raw_last or today())
+            if last < first or (last - first).days > 30 or last.year not in range(2000, 2101):
+                raise ValueError()
+            return first.isoformat(), last.isoformat()
+        except (ValueError, OverflowError):
+            flash("请选择按顺序排列、跨度不超过 31 天的日期范围。", "warn")
+            return today(), today()
+
+    @app.get("/")
+    def index():
+        return redirect(url_for("dashboard"))
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if g.account:
+            return redirect(url_for("dashboard"))
+        if request.method == "POST":
+            source = request.remote_addr or ""
+            if not attempts.allow(source):
+                return render_template("login.html", error="尝试次数过多，请稍后再试。"), 429
+            account = people.login(request.form.get("username", "").strip(), request.form.get("password", ""))
+            if account:
+                attempts.clear(source)
+                session.clear()
+                session.permanent = True
+                session["username"] = account["username"]
+                session["revision"] = signature(account)
+                return redirect(url_for("dashboard"))
+            return render_template("login.html", error="账号或密码错误。"), 401
+        return render_template("login.html")
+
+    @app.post("/logout")
+    @staff()
+    def logout():
+        session.clear()
+        return redirect(url_for("login"))
+
+    @app.get("/door")
+    def kiosk():
+        return render_template("door.html", status=kiosk_state())
+
+    @app.get("/api/door")
+    def kiosk_state():
+        status = runtime.state.snapshot()
+        return {"door": status["door"], "door_label": DOOR[status["door"]], "message": status["message"],
+                "level": status["level"], "late": bool(service.nights.current(service.clock())),
+                "time": local_stamp(service.clock()).strftime("%H:%M:%S")}
+
+    @app.get("/admin")
+    @staff()
+    def dashboard():
+        _, day = dates(request.args.get("day"), request.args.get("day"))
+        metrics = reports.summary(g.account, day)
+        return render_template("dashboard.html", day=day, metrics=metrics, status=runtime.state.snapshot(),
+                               recent=reports.commands(g.account, day, day, limit=6))
+
+    def record_filters():
+        first, last = dates(request.args.get("first"), request.args.get("last"))
+        return {
+            "first": first, "last": last, "method": request.args.get("method", "")[:20],
+            "department": request.args.get("department", "").strip()[:60],
+            "building": request.args.get("building", "").strip()[:60],
+            "kind": request.args.get("kind", "")[:10],
+        }
+
+    @app.get("/admin/registrations")
+    @staff()
+    def registrations():
+        filters = record_filters()
+        rows = reports.registrations(g.account, **filters, limit=201)
+        return render_template("registrations.html", filters=filters, rows=rows[:200], limited=len(rows) > 200)
+
+    @app.get("/admin/registrations.csv")
+    @staff("admin", "manager")
+    def export_csv():
+        rows = reports.registrations(g.account, **record_filters())
+        buffer = io.StringIO()
+        out = csv.writer(buffer)
+
+        def cell(value):
+            if value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r", "\n")):
+                return "'" + value
+            return value
+
+        out.writerow(["晚归日期", "学号", "姓名", "楼栋", "宿舍", "学院", "识别方式", "登记方式", "登记时间", "备注"])
+        for row in rows:
+            out.writerow([cell(value) for value in (
+                row["night"], row["student_id"], row["name"], row["building"], row["room"], row["department"],
+                METHOD[row["method"]], KIND[row["kind"]], local_stamp(row["created_at"]).isoformat(), row["note"],
+            )])
+        return Response("\ufeff" + buffer.getvalue(), mimetype="text/csv",
+                        headers={"Content-Disposition": "attachment; filename=late-returns.csv"})
+
+    @app.post("/admin/registrations/manual")
+    @staff("admin", "manager")
+    def manual_registration():
+        form = request.form
+        try:
+            reports.manual(g.account, form.get("student_id", "").strip(), form.get("night", ""),
+                           form.get("note", ""))
+        except ValueError as exc:
+            flash(str(exc) if isinstance(exc, UserError) else "请填写有效的补录日期。", "warn")
+        else:
+            flash("已补录晚归记录。", "ok")
+        return redirect(url_for("registrations"))
+
+    @app.get("/admin/access")
+    @staff()
+    def access_log():
+        first, last = dates(request.args.get("first"), request.args.get("last"))
+        return render_template("access.html", first=first, last=last, rows=reports.commands(g.account, first, last),
+                               events=reports.events(g.account, first, last))
+
+    @app.get("/admin/anomalies")
+    @staff()
+    def anomalies():
+        first, last = dates(request.args.get("first"), request.args.get("last"))
+        return render_template("anomalies.html", first=first, last=last,
+                               rows=reports.events(g.account, first, last, anomalies=True))
+
+    @app.post("/admin/anomalies/<int:event_id>/review")
+    @staff("admin", "manager")
+    def review(event_id):
+        try:
+            reports.review(g.account, event_id, request.form.get("resolution", ""))
+        except UserError as exc:
+            flash(str(exc), "warn")
+        else:
+            flash("已记录处理结果。", "ok")
+        return redirect(url_for("anomalies"))
+
+    @app.get("/admin/people")
+    @staff("admin")
+    def roster():
+        return render_template("people.html", students=people.roster())
+
+    @app.route("/admin/people/new", methods=["GET", "POST"])
+    @staff("admin")
+    def new_student():
+        if request.method == "POST":
+            try:
+                student_id = request.form.get("student_id", "")
+                people.save_student(student_id, request.form, g.account["username"], create=True)
+            except UserError as exc:
+                flash(str(exc), "warn")
+                return render_template("person.html", student=request.form, creating=True), 422
+            return redirect(url_for("person", student_id=student_id.strip()))
+        return render_template("person.html", student={"building": reports.building}, creating=True)
+
+    @app.route("/admin/people/<student_id>", methods=["GET", "POST"])
+    @staff("admin")
+    def person(student_id):
+        student = people.get_student(student_id)
+        if not student:
+            abort(404)
+        if request.method == "POST":
+            try:
+                people.save_student(student_id, request.form, g.account["username"])
+            except UserError as exc:
+                flash(str(exc), "warn")
+                values = dict(student)
+                values.update(request.form)
+                return render_template("person.html", student=values, creating=False), 422
+            flash("人员信息已保存。", "ok")
+            return redirect(url_for("person", student_id=student_id))
+        return render_template("person.html", student=student, creating=False)
+
+    @app.post("/admin/people/<student_id>/enable")
+    @staff("admin")
+    def enable_student(student_id):
+        try:
+            enabled = request.form.get("enabled") == "1"
+            if not enabled:
+                runtime.face.cancel(student_id)
+            people.set_enabled(student_id, enabled, g.account["username"])
+        except UserError as exc:
+            flash(str(exc), "warn")
+        else:
+            flash("人员已启用。" if enabled else "人员已停用。", "ok")
+        return redirect(url_for("person", student_id=student_id))
+
+    @app.post("/admin/people/<student_id>/face")
+    @staff("admin")
+    def face_action(student_id):
+        student = people.get_student(student_id)
+        if student is None:
+            abort(404)
+        try:
+            action = request.form.get("action")
+            if action == "enroll":
+                if not student["enabled"] or request.form.get("consent") != "yes":
+                    raise UserError("请先启用该学生，并确认本人同意采集。")
+                runtime.face.start_enrollment(student_id, g.account["username"])
+            elif action == "delete":
+                runtime.face.cancel(student_id)
+                people.replace_face(student_id, [], g.account["username"])
+                flash("已删除人脸特征。", "ok")
+            elif action == "cancel":
+                runtime.face.cancel(student_id)
+            else:
+                abort(400)
+        except ValueError as exc:
+            flash(str(exc), "warn")
+        return redirect(url_for("person", student_id=student_id))
+
+    @app.get("/api/admin/people/<student_id>/face")
+    @staff("admin")
+    def face_status(student_id):
+        return runtime.face.status(student_id) or {"status": "idle", "message": "等待采集。"}
+
+    @app.get("/api/admin/recent-card")
+    @staff("admin")
+    def recent_card():
+        return {"card": runtime.state.recent_card()}
+
+    @app.route("/demo", methods=["GET", "POST"])
+    @staff("admin")
+    def simulator():
+        if not runtime.config.demo:
+            abort(404)
+        if request.method == "POST":
+            action = request.form.get("action")
+            try:
+                if action == "identify":
+                    index = int(request.form.get("student", "1"))
+                    method = request.form.get("method")
+                    if 1 <= index <= len(DEMO_CARDS) and method in ("rfid", "demo_face"):
+                        credential = DEMO_CARDS[index - 1] if method == "rfid" else f"DEMO{index}"
+                        runtime.identify(method, credential)
+                    else:
+                        abort(400)
+                elif action == "unknown":
+                    runtime.identify("rfid", "FFFFEEEE")
+                elif action in ("in", "out"):
+                    runtime.rig.cross(action)
+                elif action in ("open", "close"):
+                    runtime.rig.door(action == "open")
+                else:
+                    abort(400)
+            except ValueError as exc:
+                flash(str(exc), "warn")
+            return redirect(url_for("simulator"))
+        return render_template("demo.html", status=kiosk_state())
+
+    return app

@@ -1,0 +1,119 @@
+# Copy this to config/local.toml before changing device paths.
+mode = "board"
+data_dir = "../.local/board"
+
+[web]
+host = "0.0.0.0"
+port = 8000
+secure_cookie = false
+
+[policy]
+site_building = "模型楼"
+late_start = "00:00"
+late_end = "06:00"
+permit_seconds = 120
+command_seconds = 15
+door_confirm_seconds = 15
+door_reminder_seconds = 30
+door_alarm_seconds = 120
+
+[camera]
+enabled = false
+# Choose the verified RGB stream from /dev/v4l/by-path or /dev/v4l/by-id.
+device = ""
+width = 640
+height = 480
+fps = 30
+infer_fps = 5
+threads = 2
+models_dir = "../models"
+detection_score = 0.85
+min_face_px = 75
+cosine_threshold = 0.48
+match_margin = 0.05
+steady_frames = 3
+enroll_samples = 5
+
+[rfid]
+# off | rk_gpio (direct RC522) | uno (RC522 on Uno) | hid | serial
+mode = "off"
+device = ""
+baudrate = 115200
+# Enable this once the RC522's 3.3 V signal wiring is in place.
+reader_enabled = false
+# Use baudrate = 115200 for Uno. serial_prefix applies to generic serial readers only.
+serial_prefix = ""
+
+# RC522 wiring on the DC-A568B GPIO header, from the photo's front view.
+[rfid.spi.select]
+chip = "gpio1"
+line = 1  # IO1, SDA/SS. Some boards route IO1 to gpio3 line 6.
+
+[rfid.spi.clock]
+chip = "gpio3"
+line = 5  # IO2, SCK
+
+[rfid.spi.reset]
+chip = "gpio1"
+line = 0  # IO3, RST
+
+[rfid.spi.miso]
+chip = "gpio3"
+line = 4  # IO4, MISO
+
+[rfid.spi.mosi]
+chip = "gpio3"
+line = 3  # IO5, MOSI
+
+[sensors]
+sample_seconds = 0.02
+reed_debounce_seconds = 0.06
+beam_debounce_seconds = 0.08
+pass_timeout_seconds = 3.0
+
+[sensors.reed]
+enabled = false
+chip = "gpio1"
+line = 0  # IO3, GPIO1_A0
+active_low = true  # logical active = door closed
+
+[sensors.beam_a]
+enabled = false
+chip = "gpio3"
+line = 4  # IO4, GPIO3_A4 (outside)
+
+[sensors.beam_b]
+enabled = false
+chip = "gpio3"
+line = 3  # IO5, GPIO3_A3 (inside)
+
+[servo]
+# off | uno (same [rfid] device) | pca9685 | sysfs_pwm. Remove the arm before calibration.
+mode = "off"
+# When RC522 is wired to RK3568, set this to the Uno's USB serial path.
+uno_device = ""
+closed_us = 1500
+open_us = 1650
+hold_seconds = 4.0
+settle_seconds = 0.5
+pca_bus = 1  # verified I2C1 node on the current board; mode is off until wired
+pca_address = 64
+pca_channel = 0
+pca_oscillator_hz = 25000000
+pwm_chip = ""  # a verified, freely usable /sys/class/pwm/pwmchipN
+pwm_channel = 0
+
+[signals]
+quiet_at_night = true
+
+[signals.led]
+enabled = false
+chip = "gpio1"
+line = 1  # IO1 default GPIO1_A1, check the board variant
+active_low = true
+
+[signals.buzzer]
+enabled = false
+chip = "gpio3"
+line = 5  # IO2, GPIO3_A5
+active_low = false

@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% block title %}概览 · 宿舍门禁{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div><h1>门禁概览</h1><p>{{ role_label[g.account.role] }}{% if g.account.scope %} · {{ g.account.scope }}{% endif %}{% if demo %} · 本机演示{% endif %}</p></div>
+  <form class="filters compact" method="get">
+    <label>统计日期<input type="date" name="day" value="{{ day }}" required></label>
+    <button>查看</button>
+  </form>
+</header>
+<div class="metrics">
+  <section class="panel metric"><h2>晚归登记人数</h2><strong>{{ metrics.registered }}</strong><span>{{ day }}</span></section>
+  <section class="panel metric"><h2>已核销晚归通行</h2><strong>{{ metrics.passes.times }}</strong><span>{{ metrics.passes.people }} 人完成通行</span></section>
+  <section class="panel metric"><h2>待处理异常</h2><strong>{{ metrics.anomalies.pending }}</strong><span>{{ metrics.anomalies.unmatched }} 次无名额进入</span></section>
+  <section class="panel metric"><h2>当前门状态</h2><strong class="metric-text" id="door-position">{{ door_label[status.door] }}</strong><span id="door-message">{{ status.message }}</span></section>
+</div>
+<div class="two-column">
+  <section class="panel">
+    <h2>近 7 日晚归登记</h2>
+    <div class="bars">
+      {% set maximum = ([1] + (metrics.dates|map(attribute=1)|list))|max %}
+      {% for day_item, count in metrics.dates %}
+      <div class="bar"><span>{{ day_item[5:] }}</span><meter value="{{ count }}" max="{{ maximum }}" aria-label="{{ day_item }} 登记人数"></meter><strong>{{ count }}</strong></div>
+      {% endfor %}
+    </div>
+  </section>
+  <section class="panel">
+    <h2>当日登记分布</h2>
+    <div class="distribution">
+      <div><h3>识别方式</h3>
+        {% for item in metrics.methods %}<div class="stat-line"><span>{{ method_label[item.method] }}</span><strong>{{ item.n }}</strong></div>
+        {% else %}<p class="muted">当日暂无登记</p>{% endfor %}
+      </div>
+      <div><h3>登记时段</h3>
+        {% for item in metrics.activity %}<div class="stat-line"><span>{{ item.hour }}:00–{{ item.hour }}:59</span><strong>{{ item.n }}</strong></div>
+        {% else %}<p class="muted">当日暂无登记</p>{% endfor %}
+      </div>
+    </div>
+  </section>
+</div>
+<section class="panel">
+  <div class="section-heading"><h2>近期通行</h2><a href="{{ url_for('access_log', first=day, last=day) }}">查看流水</a></div>
+  {% with rows=recent %}{% include 'commands_table.html' %}{% endwith %}
+</section>
+{% if g.account.role != 'counselor' %}
+<section class="panel">
+  <h2>设备状态</h2>
+  <dl class="devices">
+  {% for key, label in device_label.items() %}
+    {% set item = status.devices.get(key, {'status': 'starting', 'detail': ''}) %}
+    <div><dt>{{ label }}</dt><dd><span class="pill {{ item.status }}">{{ health_label[item.status] }}</span>
+      {% if item.detail %}<small>{{ item.detail }}</small>{% endif %}</dd></div>
+  {% endfor %}
+  </dl>
+</section>
+{% endif %}
+{% endblock %}

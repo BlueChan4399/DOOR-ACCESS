@@ -1,0 +1,14 @@
+<div class="table-wrap">
+<table>
+  <thead><tr><th>识别时间</th><th>人员</th><th>方式</th><th>动作</th><th>门磁确认</th><th>通行</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr><td class="nowrap">{{ row.created_at|stamp }}</td><td>{{ row.name }} <small>{{ row.student_id }}</small></td>
+      <td>{{ method_label[row.method] }}</td>
+      <td><span class="pill {{ row.status }}">{{ command_label[row.status] }}</span>{% if row.detail %}<small>{{ row.detail }}</small>{% endif %}</td>
+      <td>{{ (row.confirmed_at|stamp) if row.confirmed_at else '—' }}</td>
+      <td>{{ '已核销' if row.passage_id else '—' }}</td></tr>
+  {% else %}<tr><td colspan="6" class="empty">该时段暂无通行授权</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>

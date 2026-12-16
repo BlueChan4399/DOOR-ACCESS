@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block title %}管理登录 · 宿舍门禁{% endblock %}
+{% block content %}
+<section class="panel login-panel" aria-labelledby="login-title">
+  <h1 id="login-title">管理登录</h1>
+  {% if error %}<p class="notice warn" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <label>账号<input name="username" maxlength="32" autocomplete="username" required autofocus></label>
+    <label>密码<input name="password" type="password" maxlength="128" autocomplete="current-password" required></label>
+    <button class="primary">登录</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,17 @@
+[Unit]
+Description=RK3568 dormitory model door
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/door-access
+ExecStart=%h/door-access/.venv/bin/python -m access_control --config config/local.toml serve
+Environment=PYTHONUNBUFFERED=1
+UMask=0077
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=12
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
