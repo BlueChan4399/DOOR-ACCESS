@@ -19,6 +19,8 @@ door_alarm_seconds = 120
 
 [camera]
 enabled = false
+# 仅在板载浏览器通过 127.0.0.1 打开门口页时显示实时画面。
+preview_enabled = false
 # Choose the verified RGB stream from /dev/v4l/by-path or /dev/v4l/by-id.
 device = ""
 width = 640

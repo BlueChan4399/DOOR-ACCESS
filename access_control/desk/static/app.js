@@ -39,6 +39,24 @@ if (display) {
   }, 450);
 }
 
+const preview = document.querySelector("[data-preview-url]");
+if (preview) {
+  const refresh = () => {
+    preview.src = `${preview.dataset.previewUrl}?t=${Date.now()}`;
+  };
+  preview.addEventListener("load", () => {
+    preview.hidden = false;
+    setText("preview-status", "");
+    window.setTimeout(refresh, 250);
+  });
+  preview.addEventListener("error", () => {
+    preview.hidden = true;
+    setText("preview-status", "摄像头画面暂不可用");
+    window.setTimeout(refresh, 1000);
+  });
+  refresh();
+}
+
 const face = document.querySelector("[data-face-url]");
 if (face) {
   poll(face.dataset.faceUrl, (state) => {

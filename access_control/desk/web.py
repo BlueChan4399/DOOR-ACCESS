@@ -172,9 +172,24 @@ def create_app(runtime, secret):
         session.clear()
         return redirect(url_for("login"))
 
+    def kiosk_preview_enabled():
+        camera = runtime.config.camera
+        return (not runtime.config.demo and camera["enabled"] and camera.get("preview_enabled", False)
+                and request.remote_addr == "127.0.0.1"
+                and request.host.partition(":")[0] == "127.0.0.1")
+
     @app.get("/door")
     def kiosk():
-        return render_template("door.html", status=kiosk_state())
+        return render_template("door.html", status=kiosk_state(), preview=kiosk_preview_enabled())
+
+    @app.get("/api/door/preview.jpg")
+    def kiosk_preview():
+        if not kiosk_preview_enabled():
+            abort(404)
+        frame = runtime.face.preview_frame()
+        if frame is None:
+            return Response(status=503)
+        return Response(frame, mimetype="image/jpeg", headers={"Cross-Origin-Resource-Policy": "same-origin"})
 
     @app.get("/api/door")
     def kiosk_state():

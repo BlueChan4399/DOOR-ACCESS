@@ -48,6 +48,25 @@ systemctl --user enable --now door-access
 .venv/bin/python -m access_control --config config/local.toml set-staff adviser --role counselor --scope 科创实践
 ```
 
+## 单独验收门口屏摄像头预览
+
+预览默认关闭。开启后，门口屏复用人脸识别线程采集的画面，与现有识别提示同时显示。画面只保留在内存中，并且仅由板载浏览器通过 `127.0.0.1` 读取。
+
+在板上用独立目录放置待测分支。从该目录的 `config/board.toml` 复制一份 `config/local-preview.toml`，保留模板中关闭的 RFID、舵机、传感器和提示设备，只修改以下配置：
+
+- 顶层 `data_dir = "../.local/preview"`，测试数据与会话密钥写在独立目录。
+- `[web]` 的 `host = "127.0.0.1"`、`port = 8001`。
+- `[camera]` 的 `enabled = true`、`preview_enabled = true`。把 `device` 填成已验证的摄像头路径。如果复用 `~/door-access/models`，而待测仓库位于 `~/door-access-preview`，填 `models_dir = "../../door-access/models"`。
+
+确认 `ffplay` 已退出、摄像头空闲后，在待测仓库目录运行下列命令。这里复用现有 Python 环境，命令会加载当前目录的待测源码。
+
+```bash
+~/door-access/.venv/bin/python -m access_control --config config/local-preview.toml set-staff preview-admin
+~/door-access/.venv/bin/python -m access_control --config config/local-preview.toml serve
+```
+
+在板载浏览器打开 [测试门口屏](http://127.0.0.1:8001/door) 和 [测试管理页](http://127.0.0.1:8001/admin)。用测试账号录入一名自愿参与的测试人员，验收实时画面和识别提示。测试结束后，在启动测试服务的终端按 Ctrl+C。若现有服务正在使用摄像头，等到约好的空闲时段再验收。
+
 ## 四人分工
 
 | 成员 | 模块 | 主要文件 |

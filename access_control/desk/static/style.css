@@ -119,6 +119,9 @@ details .filters { margin: 12px 0 0; }
 .kiosk-center h1[data-level=ok] { color: #88f0c6; }
 .kiosk-center h1[data-level=warn] { color: #ffdb9e; }
 .kiosk-center p { color: #c2dedb; font-size: clamp(1.1rem, 2.8vw, 1.6rem); }
+.kiosk-preview { width: min(76vw, 54vh, 640px); aspect-ratio: 4 / 3; position: relative; display: grid; place-items: center; background: #0d212b; border: 1px solid #76debf; border-radius: 8px; overflow: hidden; }
+.kiosk-preview img { position: absolute; width: 100%; height: 100%; object-fit: contain; }
+.kiosk-preview #preview-status { padding: 12px; }
 .door-symbol { position: relative; width: clamp(35px, 7vh, 68px); aspect-ratio: .82; border: 3px solid #76debf; border-radius: 8px; margin-bottom: 8px; }
 .door-symbol span { position: absolute; width: 7px; height: 7px; border-radius: 50%; top: 50%; right: 16%; background: #76debf; }
 @media (max-width: 850px) {
@@ -135,4 +138,80 @@ details .filters { margin: 12px 0 0; }
   .devices { grid-template-columns: 1fr; }
   .metric, .panel { padding: 14px; }
   .metrics { gap: 9px; }
+}
+
+
+/* Door screen: larger preview and compact status layout */
+.kiosk-top,
+.kiosk-bottom {
+  padding: clamp(10px, 2.4vh, 22px) clamp(16px, 3vw, 44px);
+  font-size: clamp(.88rem, 2vw, 1.15rem);
+}
+
+.kiosk-center {
+  padding: 10px clamp(16px, 3vw, 44px);
+  gap: clamp(6px, 1.5vh, 14px);
+}
+
+.kiosk-preview {
+  width: min(88vw, 66vh, 720px);
+}
+
+.kiosk-preview ~ #door-message {
+  order: 1;
+  font-size: clamp(1.85rem, 5vw, 3.4rem);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.kiosk-preview ~ #door-hint {
+  order: 2;
+  font-size: clamp(.95rem, 2.1vw, 1.3rem);
+}
+
+.kiosk-preview ~ #door-position {
+  order: 3;
+  margin-top: 0;
+  color: #a6c5c5;
+  font-size: clamp(.82rem, 1.8vw, 1.05rem);
+}
+
+@media (min-width: 600px) and (orientation: landscape) {
+  .kiosk-center {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: clamp(20px, 4vw, 56px);
+    place-content: center stretch;
+  }
+
+  .kiosk-center > * {
+    grid-column: 1 / -1;
+  }
+
+  .kiosk-center > .kiosk-preview {
+    grid-column: 1;
+    grid-row: 1 / 4;
+    width: min(56vw, calc((100vh - 150px) * 1.3333), 860px);
+  }
+
+  .kiosk-preview ~ #door-message,
+  .kiosk-preview ~ #door-hint,
+  .kiosk-preview ~ #door-position {
+    grid-column: 2;
+    justify-self: stretch;
+    text-align: left;
+  }
+
+  .kiosk-preview ~ #door-message {
+    grid-row: 1;
+    align-self: end;
+  }
+
+  .kiosk-preview ~ #door-hint {
+    grid-row: 2;
+  }
+
+  .kiosk-preview ~ #door-position {
+    grid-row: 3;
+    align-self: start;
+  }
 }
