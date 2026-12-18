@@ -133,6 +133,14 @@ class FaceCamera:
         self.lock = Lock()
         self.job = None
         self.online = False
+        self._preview = None
+        self._preview_at = 0.0
+
+    def preview_frame(self):
+        with self.lock:
+            if time.monotonic() - self._preview_at < 2:
+                return self._preview
+        return None
 
     def start_enrollment(self, student, actor):
         with self.lock:
@@ -224,12 +232,29 @@ class FaceCamera:
             capture.set(cv.CAP_PROP_BUFFERSIZE, 1)
             tracker = StableMatch(self.settings.get("steady_frames", 3))
             infer_period = 1 / self.settings.get("infer_fps", 5)
-            infer_at = gallery_at = notice_at = 0
+            preview_enabled = self.settings.get("preview_enabled", False)
+            preview_at = infer_at = gallery_at = notice_at = 0
             while not stop.is_set():
                 ok, frame = capture.read()
                 if not ok:
                     raise OSError("UVC 没有返回视频帧")
                 now = time.monotonic()
+                if preview_enabled and now >= preview_at:
+                    preview_at = now + 0.25
+                    try:
+                        height, width = frame.shape[:2]
+                        image = frame
+                        if width > 320:
+                            image = cv.resize(frame, (320, max(1, height * 320 // width)),
+                                              interpolation=cv.INTER_AREA)
+                        encoded, jpeg = cv.imencode(".jpg", image, [cv.IMWRITE_JPEG_QUALITY, 75])
+                        if encoded:
+                            with self.lock:
+                                self._preview = jpeg.tobytes()
+                                self._preview_at = now
+                    except cv.error:
+                        LOG.warning("摄像头预览编码失败，本次连接继续进行人脸识别", exc_info=True)
+                        preview_enabled = False
                 if now < infer_at:
                     continue
                 infer_at = now + infer_period
@@ -256,3 +281,5 @@ class FaceCamera:
             capture.release()
             with self.lock:
                 self.online = False
+                self._preview = None
+                self._preview_at = 0.0

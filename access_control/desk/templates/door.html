@@ -8,7 +8,14 @@
     <span id="clock">{{ status.time }}</span>
   </header>
   <section class="kiosk-center">
+    {% if preview %}
+    <div class="kiosk-preview">
+      <p id="preview-status">正在连接摄像头</p>
+      <img data-preview-url="{{ url_for('kiosk_preview') }}" alt="门口摄像头实时画面" hidden>
+    </div>
+    {% else %}
     <div class="door-symbol" aria-hidden="true"><span></span></div>
+    {% endif %}
     <p class="kiosk-door" id="door-position">{{ status.door_label }}</p>
     <h1 id="door-message" data-level="{{ status.level }}" aria-live="polite">{{ status.message }}</h1>
     <p id="door-hint">请正对摄像头或刷卡</p>
