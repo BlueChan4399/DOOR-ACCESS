@@ -154,6 +154,9 @@ class CloudAdminTests(unittest.TestCase):
                 pass
 
     def test_cloud_read_pages_and_account_listing(self):
+        anonymous = self.app.test_client()
+        for route in ("/admin/access", "/admin/anomalies", "/admin/accounts"):
+            self.assertEqual(anonymous.get(route).status_code, 302)
         for username, role in (("rootadmin", "admin"), ("dorm", "manager"), ("advisor", "counselor")):
             client = self.login(username, role)
             for route in ("/admin/access?" + DATE_ARGS, "/admin/anomalies?" + DATE_ARGS):
