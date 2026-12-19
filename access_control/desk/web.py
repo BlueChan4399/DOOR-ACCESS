@@ -29,6 +29,38 @@ DOOR = {"open": "门已打开", "closed": "门已关好", "unknown": "门状态�
 ROLE = {"admin": "管理员", "manager": "宿管", "counselor": "辅导员"}
 
 
+FACE_PROMPTS = {
+    "starting": "正在启动摄像头",
+    "empty": "请面向摄像头",
+    "still": "请保持静止",
+    "near": "请靠近摄像头",
+    "pose": "请正视摄像头",
+    "multiple": "请逐人验证",
+    "checking": "正在识别",
+    "success": "识别成功",
+    "failed": "识别未通过",
+    "retry": "即将重试",
+    "leave": "请先离开镜头",
+    "enroll": "正在录入人脸",
+    "error": "摄像头或模型异常，请刷卡",
+}
+
+
+FACE_HINTS = {
+    "empty": "也可以刷卡验证",
+    "still": "请正视摄像头",
+    "near": "请正视摄像头",
+    "pose": "请将头摆正，双眼平视镜头",
+    "multiple": "请单人入镜，正视摄像头",
+    "checking": "请保持不动，稍候片刻",
+    "success": "人脸验证通过",
+    "failed": "请重试或刷卡",
+    "retry": "请正视摄像头或刷卡",
+    "leave": "下一位请稍候",
+    "enroll": "请轻微转头",
+}
+
+
 def masked_name(name):
     """Surname followed by X, so the door screen never shows the full name."""
     compound = ("欧阳", "上官", "司马", "诸葛", "东方", "皇甫", "令狐", "慕容")
@@ -205,8 +237,23 @@ def create_app(runtime, secret):
         if name and status["level"] == "ok" and request.remote_addr in ("127.0.0.1", "::1"):
             message = f"{masked_name(name)}，你好！"
         door_label = "" if status["door"] == "disabled" else DOOR[status["door"]]
+        face = runtime.face.feedback if kiosk_preview_enabled() else None
+        hint = "请刷卡或刷脸"
+        level = status["level"]
+        if face:
+            prompt = FACE_PROMPTS[face]
+            if level == "neutral":
+                message, level = prompt, face
+                hint = FACE_HINTS.get(face, "")
+            else:
+                hint = {
+                    "near": "请靠近并正视摄像头",
+                    "multiple": "请逐人正视摄像头",
+                    "failed": "识别未通过，请重试或刷卡",
+                    "success": "人脸验证通过",
+                }.get(face, prompt)
         return {"door": status["door"], "door_label": door_label, "message": message,
-                "level": status["level"], "late": bool(service.nights.current(service.clock())),
+                "level": level, "hint": hint, "face": face, "late": bool(service.nights.current(service.clock())),
                 "time": local_stamp(service.clock()).strftime("%H:%M:%S")}
 
     @app.get("/admin")
