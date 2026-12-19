@@ -62,9 +62,17 @@ FACE_HINTS = {
 
 
 def masked_name(name):
-    """Surname followed by X, so the door screen never shows the full name."""
+    """Surname, then * for each hidden character, then the last character.
+
+    Two-character names show as 张*; longer ones as 张*丰 or 张**丰 (the middle
+    characters are hidden), so the door screen never shows the full name.
+    """
     compound = ("欧阳", "上官", "司马", "诸葛", "东方", "皇甫", "令狐", "慕容")
-    return (name[:2] if name.startswith(compound) else name[:1]) + "X"
+    surname = name[:2] if name.startswith(compound) else name[:1]
+    given = name[len(surname):]
+    if len(given) <= 1:
+        return surname + "*"
+    return surname + "*" * (len(given) - 1) + given[-1]
 
 
 class LoginAttempts:
@@ -235,7 +243,7 @@ def create_app(runtime, secret):
         message = status["message"]
         name = runtime.state.greeting()
         if name and status["level"] == "ok" and request.remote_addr in ("127.0.0.1", "::1"):
-            message = f"{masked_name(name)}，你好！"
+            message = f"您好，{masked_name(name)}！"
         door_label = "" if status["door"] == "disabled" else DOOR[status["door"]]
         face = runtime.face.feedback if kiosk_preview_enabled() else None
         hint = "请刷卡或刷脸"

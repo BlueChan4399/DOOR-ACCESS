@@ -160,12 +160,18 @@ class SystemTests(unittest.TestCase):
             return client.get("/api/door", environ_base={"REMOTE_ADDR": address}).get_json()
 
         self.runtime.identify("rfid", "00123456")
-        self.assertEqual(door("127.0.0.1")["message"], "演X，你好！")
+        self.assertEqual(door("127.0.0.1")["message"], "您好，演*甲！")
         self.assertNotIn("演示甲", door("192.168.31.20")["message"])
         self.runtime.identify("rfid", "00000000")
         self.assertEqual(door("127.0.0.1")["message"], "匹配失败，请重试！")
         self.runtime.beeper.beep.assert_called_once()
         self.runtime.beeper.fail.assert_called_once()
+
+    def test_masked_name(self):
+        from access_control.desk.web import masked_name
+        for name, shown in (("张三", "张*"), ("张三丰", "张*丰"), ("张无忌丰", "张**丰"),
+                            ("欧阳锋", "欧阳*"), ("欧阳娜娜", "欧阳*娜"), ("张", "张*")):
+            self.assertEqual(masked_name(name), shown)
 
     def test_dashboard_login_csrf_and_scope(self):
         self.service.identify("rfid", "00123456")
