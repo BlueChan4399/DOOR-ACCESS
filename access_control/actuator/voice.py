@@ -12,16 +12,18 @@ LOG = logging.getLogger(__name__)
 MATCH_FAILED = Path(__file__).with_name("match_failed.wav")
 
 
-def tone(seconds=0.15, hertz=1800, rate=16000):
+def tone(seconds=0.15, hertz=1800, rate=16000, lead=0.0, tail=0.0):
     data = io.BytesIO()
     with wave.open(data, "wb") as sound:
         sound.setnchannels(1)
         sound.setsampwidth(2)
         sound.setframerate(rate)
+        sound.writeframesraw(bytes(2 * int(rate * lead)))
         sound.writeframes(b"".join(
             struct.pack("<h", int(20000 * math.sin(2 * math.pi * hertz * i / rate)))
             for i in range(int(seconds * rate))
         ))
+        sound.writeframesraw(bytes(2 * int(rate * tail)))
     return data.getvalue()
 
 
@@ -32,10 +34,11 @@ class Beeper:
         self.enabled = settings.get("enabled", False)
         self.command = settings.get("command", "aplay")
         self.sound = tone()
+        self.face_sound = tone(seconds=0.22, lead=0.4, tail=0.15)
         self.process = None
 
-    def beep(self):
-        self._play(self.sound)
+    def beep(self, face=False):
+        self._play(self.face_sound if face else self.sound)
 
     def fail(self):
         self._play(MATCH_FAILED.read_bytes())

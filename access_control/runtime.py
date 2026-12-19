@@ -56,7 +56,7 @@ class Runtime:
                 self.state.notice("识别成功，已记录，请稍候", "ok")
                 name = self.service.student_name(method, credential)
                 self.state.greet(name)
-                self.beeper.beep()
+                self.beeper.beep(face=method == "face")
             else:
                 self.state.notice("身份已记录，舵机未就绪", "warn")
         elif result == "denied":
