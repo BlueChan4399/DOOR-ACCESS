@@ -28,11 +28,22 @@ def export_snapshot(path=DB, clock=time.time):
             SELECT id, student_id, night, method, kind, created_at
             FROM registrations
         """).fetchall()
+        events = db.execute("""
+            SELECT id, at, night, kind, student_id, cycle_id, anomaly, resolved_at
+            FROM events
+        """).fetchall()
+        commands = db.execute("""
+            SELECT id, student_id, auth_event_id, registration_id, method, status,
+                   created_at, expires_at, passage_id
+            FROM commands
+        """).fetchall()
         return {
-            "version": 1, "exported_at": exported_at,
+            "version": 2, "exported_at": exported_at,
             "students": [dict(row) for row in students],
             "accounts": [dict(row) for row in accounts],
             "registrations": [dict(row) for row in registrations],
+            "events": [dict(row) for row in events],
+            "commands": [dict(row) for row in commands],
         }
     finally:
         db.close()

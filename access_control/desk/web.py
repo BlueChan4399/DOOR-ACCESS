@@ -317,7 +317,10 @@ def create_app(runtime, secret):
     @staff()
     def dashboard():
         _, day = dates(request.args.get("day"), request.args.get("day"))
-        metrics = reports.summary(g.account, day, include_hardware=not cloud)
+        metrics = reports.summary(
+            g.account, day,
+            include_hardware=not cloud or runtime.hardware_sync_available,
+        )
         if cloud:
             periods = reports.periods(g.account, day, runtime.config.email["weekly_threshold"],
                                       runtime.config.email["monthly_threshold"])
