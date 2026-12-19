@@ -138,12 +138,14 @@ class Enrollment:
 
 
 class FaceCamera:
-    def __init__(self, settings, models_dir, people, state, on_identity):
+    def __init__(self, settings, models_dir, people, state, on_identity, on_miss=None):
         self.settings = settings
         self.models_dir = models_dir
         self.people = people
         self.state = state
         self.on_identity = on_identity
+        self.on_miss = on_miss
+        self.miss_announced = False
         self.lock = Lock()
         self.job = None
         self.online = False
@@ -295,6 +297,8 @@ class FaceCamera:
 
         if stage != "checking":
             matcher.sample(None, stage == "empty", now)
+        if stage == "empty" and matcher.clear_frames >= max(3, matcher.required):
+            self.miss_announced = False
         if stage == "multiple":
             track.hold_until = 0
             return stage
@@ -321,6 +325,12 @@ class FaceCamera:
         if candidate is None:
             matcher.sample(None, False, now)
             track.finish("failed", now)
+            if self.on_miss and not self.miss_announced:
+                self.miss_announced = True
+                try:
+                    self.on_miss()
+                except OSError:
+                    LOG.warning("未能播放人脸失败提示音", exc_info=True)
             return "failed"
         if not matcher.sample(candidate[0], False, now):
             return "checking"

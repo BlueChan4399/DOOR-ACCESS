@@ -32,17 +32,32 @@ ROLE = {"admin": "管理员", "manager": "宿管", "counselor": "辅导员"}
 FACE_PROMPTS = {
     "starting": "正在启动摄像头",
     "empty": "请面向摄像头",
-    "still": "已检测到人脸，请保持静止",
+    "still": "请保持静止",
     "near": "请靠近摄像头",
     "pose": "请正视摄像头",
     "multiple": "请逐人验证",
     "checking": "正在识别",
     "success": "识别成功",
-    "failed": "识别未通过，请重试或刷卡",
-    "retry": "请稍候，即将重试",
+    "failed": "识别未通过",
+    "retry": "即将重试",
     "leave": "请先离开镜头",
     "enroll": "正在录入人脸",
     "error": "摄像头或模型异常，请刷卡",
+}
+
+
+FACE_HINTS = {
+    "empty": "也可以刷卡验证",
+    "still": "请正视摄像头",
+    "near": "请正视摄像头",
+    "pose": "请将头摆正，双眼平视镜头",
+    "multiple": "请单人入镜，正视摄像头",
+    "checking": "请保持不动，稍候片刻",
+    "success": "人脸验证通过",
+    "failed": "请重试或刷卡",
+    "retry": "请正视摄像头或刷卡",
+    "leave": "下一位请稍候",
+    "enroll": "请轻微转头",
 }
 
 
@@ -229,9 +244,14 @@ def create_app(runtime, secret):
             prompt = FACE_PROMPTS[face]
             if level == "neutral":
                 message, level = prompt, face
-                hint = "也可以刷卡" if face in ("empty", "still") else ""
+                hint = FACE_HINTS.get(face, "")
             else:
-                hint = prompt
+                hint = {
+                    "near": "请靠近并正视摄像头",
+                    "multiple": "请逐人正视摄像头",
+                    "failed": "识别未通过，请重试或刷卡",
+                    "success": "人脸验证通过",
+                }.get(face, prompt)
         return {"door": status["door"], "door_label": door_label, "message": message,
                 "level": level, "hint": hint, "face": face, "late": bool(service.nights.current(service.clock())),
                 "time": local_stamp(service.clock()).strftime("%H:%M:%S")}

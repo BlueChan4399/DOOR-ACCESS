@@ -7,7 +7,7 @@
     <div class="brand"><span class="brand-mark" aria-hidden="true"></span>宿舍门禁</div>
     <span id="clock">{{ status.time }}</span>
   </header>
-  <section class="kiosk-center">
+  <section class="kiosk-center{% if preview %} with-preview{% endif %}">
     {% if preview %}
     <div class="kiosk-preview">
       <p id="preview-status">正在连接摄像头</p>

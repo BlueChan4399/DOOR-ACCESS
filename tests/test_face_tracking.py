@@ -58,11 +58,13 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(self.authorize.call_count, 2)
 
     def test_unknown_retries_and_invalid_features(self):
+        self.camera.on_miss = Mock()
         self.camera.engine.match.return_value = None
         states = [self.observe([face()], tick) for tick in range(30)]
         self.assertEqual(states[5:15], ["failed"] * 10)
         self.assertIn("retry", states)
         self.assertEqual(self.camera.engine.feature.call_count, 2)
+        self.camera.on_miss.assert_called_once_with()
         self.authorize.assert_not_called()
         self.camera.engine.feature.return_value = (None, "invalid")
         with self.assertRaises(ValueError):
