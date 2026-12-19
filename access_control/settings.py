@@ -24,6 +24,7 @@ class Config:
     servo: dict
     signals: dict
     email: dict
+    auth_sync: dict
 
     @property
     def demo(self):
@@ -116,6 +117,11 @@ def load_config(filename) -> Config:
             raise ValueError(f"email.{key} 须为正整数")
     if email["enabled"] and (not email["smtp_host"] or not email["from_address"]):
         raise ValueError("已启用邮件提醒，须填写 email.smtp_host 和 email.from_address")
+    auth_sync = {"enabled": True, "max_age_hours": 72, **raw.get("auth_sync", {})}
+    if not isinstance(auth_sync["enabled"], bool) or not isinstance(auth_sync["max_age_hours"], (int, float)):
+        raise ValueError("auth_sync.enabled 和 auth_sync.max_age_hours 配置无效")
+    if auth_sync["max_age_hours"] <= 0:
+        raise ValueError("auth_sync.max_age_hours 须大于零")
     if mode == "cloud_admin":
         if (email["enabled"] or camera["enabled"] or rfid["mode"] != "off"
                 or servo["mode"] != "off" or sensors or signals):
@@ -126,7 +132,7 @@ def load_config(filename) -> Config:
             raise ValueError("云端认证目录必须独立于同步数据库目录。")
     return Config(
         filename, mode, (filename.parent / raw["data_dir"]).resolve(),
-        web, policy, camera, rfid, sensors, servo, signals, email,
+        web, policy, camera, rfid, sensors, servo, signals, email, auth_sync,
     )
 
 

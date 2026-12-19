@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import time
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -40,6 +41,8 @@ class People:
     @staticmethod
     def _account_view(row):
         account = dict(row)
+        account.setdefault("source", "board")
+        account.setdefault("enabled", 1)
         for key in ("buildings", "departments", "classes"):
             try:
                 value = json.loads(account.pop("scope_" + key) or "[]")
@@ -63,8 +66,31 @@ class People:
         if len(username) > 32 or len(password) > 128:
             return None
         account = self.account(username)
+        if account is not None and not self.account_valid(account):
+            return None
         hashed = account["password_hash"] if account else DUMMY_HASH
         return account if check_password_hash(hashed, password) else None
+
+    def account_valid(self, account):
+        return bool(account.get("enabled", 1)) and (
+            account.get("source") != "board" or self._board_auth_valid()
+        )
+
+    def _board_auth_valid(self):
+        try:
+            with self.db.connection() as db:
+                row = db.execute(
+                    "SELECT value FROM auth_sync_metadata WHERE key='auth_valid_until'"
+                ).fetchone()
+        except sqlite3.OperationalError:
+            return True
+        if row is None:
+            return True
+        try:
+            now = self.service.clock() if hasattr(self.service, "clock") else time.time()
+            return now <= float(row["value"])
+        except (TypeError, ValueError):
+            return False
 
     def accounts(self):
         with self.db.connection() as db:
@@ -158,8 +184,8 @@ class People:
                 if create:
                     db.execute(
                         """INSERT INTO accounts(username, password_hash, role, scope, email,
-                                                scope_buildings, scope_departments, scope_classes)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                                                scope_buildings, scope_departments, scope_classes, source, enabled)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'board', 1)""",
                         (username, hashed, *values),
                     )
                 else:
@@ -173,6 +199,22 @@ class People:
         except sqlite3.IntegrityError as exc:
             raise UserError("该账号已被使用。") from exc
         return username
+
+    def delete_account(self, username):
+        account = self.account(username)
+        if account is None:
+            raise UserError("这个账号已不存在。")
+        with self.db.connection(write=True) as db:
+            db.execute("DELETE FROM accounts WHERE username = ?", (username,))
+            self.service.event(db, self.service.clock(), "roster_change", detail=f"账号 {username} 删除")
+
+    def set_account_enabled(self, username, enabled):
+        with self.db.connection(write=True) as db:
+            if not db.execute("UPDATE accounts SET enabled = ? WHERE username = ?",
+                              (int(enabled), username)).rowcount:
+                raise UserError("这个账号已不存在。")
+            self.service.event(db, self.service.clock(), "roster_change",
+                               detail=f"账号 {username} {'启用' if enabled else '停用'}")
 
     def get_student(self, student_id):
         with self.db.connection() as db:

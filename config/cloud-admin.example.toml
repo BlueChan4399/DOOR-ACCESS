@@ -19,3 +19,7 @@ late_end = "06:00"
 enabled = false
 weekly_threshold = 3
 monthly_threshold = 15
+
+[auth_sync]
+enabled = true
+max_age_hours = 72

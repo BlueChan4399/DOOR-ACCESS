@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import hmac
 import io
+import json
 import re
 import secrets
 import time
@@ -156,7 +157,13 @@ def create_app(runtime, secret):
         return session["csrf"]
 
     def signature(account):
-        return hmac.new(secret.encode(), account["password_hash"].encode(), "sha256").hexdigest()
+        material = json.dumps(
+            {key: account.get(key) for key in (
+                "username", "password_hash", "role", "scope", "email",
+                "buildings", "departments", "classes", "source", "enabled",
+            )}, sort_keys=True, ensure_ascii=False,
+        )
+        return hmac.new(secret.encode(), material.encode(), "sha256").hexdigest()
 
     @app.before_request
     def load_session():
@@ -170,7 +177,8 @@ def create_app(runtime, secret):
         username = session.get("username")
         if username:
             account = people.account(username)
-            if account is not None and hmac.compare_digest(session.get("revision", ""), signature(account)):
+            if (account is not None and people.account_valid(account)
+                    and hmac.compare_digest(session.get("revision", ""), signature(account))):
                 g.account = account
                 session.pop("view_role", None)
                 session.pop("view_scope", None)
@@ -556,10 +564,7 @@ def create_app(runtime, secret):
     @app.get("/admin/accounts")
     @staff("admin")
     def accounts():
-        return render_template(
-            "accounts.html", accounts=people.accounts(),
-            board_accounts=runtime.board_accounts() if cloud else [],
-        )
+        return render_template("accounts.html", accounts=people.accounts())
 
     @app.route("/admin/accounts/new", methods=["GET", "POST"])
     @staff("admin")
@@ -604,5 +609,31 @@ def create_app(runtime, secret):
             return redirect(url_for("accounts"))
         return render_template("account_form.html", account=account_form_values(account),
                                creating=False, role_label=ROLE)
+
+    @app.post("/admin/accounts/<username>/enabled")
+    @staff("admin")
+    def account_enabled(username):
+        if cloud:
+            abort(403)
+        try:
+            people.set_account_enabled(username, request.form.get("enabled") == "1")
+        except UserError as exc:
+            flash(str(exc), "warn")
+        else:
+            flash("账号状态已更新。", "ok")
+        return redirect(url_for("accounts"))
+
+    @app.post("/admin/accounts/<username>/delete")
+    @staff("admin")
+    def account_delete(username):
+        if cloud:
+            abort(403)
+        try:
+            people.delete_account(username)
+        except UserError as exc:
+            flash(str(exc), "warn")
+        else:
+            flash("账号已删除。", "ok")
+        return redirect(url_for("accounts"))
 
     return app

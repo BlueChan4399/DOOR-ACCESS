@@ -3,42 +3,39 @@
 {% block content %}
 <header class="page-heading">
   <h1>账号管理</h1>
-  {% if cloud %}<p class="muted">上方为云端独立登录账号。账号创建、修改和密码管理请前往开发板本地后台。</p>
+  {% if cloud %}<p class="muted">云端只读展示板端同步账号和云端应急账号。账号修改请前往开发板本地后台。</p>
   {% else %}<a class="primary button" href="{{ url_for('account_new') }}">新增账号</a>{% endif %}
 </header>
 <section class="panel">
   <div class="table-wrap" role="region" aria-label="系统账号列表" tabindex="0"><table>
-    <thead><tr><th scope="col">账号 / 教工号</th><th scope="col">身份</th><th scope="col">邮箱</th><th scope="col">可查看楼栋</th><th scope="col">可查看学院</th><th scope="col">可查看班级</th><th scope="col">管理</th></tr></thead>
+    <thead><tr><th>来源</th><th>账号 / 教工号</th><th>身份</th><th>状态</th><th>邮箱</th><th>可查看楼栋</th><th>可查看学院</th><th>可查看班级</th><th>管理</th></tr></thead>
     <tbody>
     {% for account in accounts %}
       <tr>
+        <td>{{ '云端应急账号' if cloud and account.source == 'cloud' else ('板端同步' if cloud else '本机') }}</td>
         <td><strong>{{ account.username }}</strong></td>
         <td><span class="pill {{ 'online' if account.role == 'admin' else 'queued' }}">{{ role_label[account.role] }}</span></td>
+        <td><span class="pill {{ 'online' if account.enabled else 'off' }}">{{ '启用' if account.enabled else '停用' }}</span></td>
         <td>{{ account.email or '—' }}</td>
         <td>{{ account.buildings|join('、') or '—' }}</td>
         <td>{{ account.departments|join('、') or '—' }}</td>
         <td>{{ account.classes|join('、') or '—' }}</td>
-        <td>{% if cloud %}<span class="muted">只读</span>{% else %}<a href="{{ url_for('account_edit', username=account.username) }}">编辑</a>{% endif %}</td>
+        <td>
+          {% if cloud %}<span class="muted">只读</span>
+          {% else %}
+          <a href="{{ url_for('account_edit', username=account.username) }}">编辑</a>
+          <form class="row-form" action="{{ url_for('account_enabled', username=account.username) }}" method="post">
+            <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="enabled" value="{{ 0 if account.enabled else 1 }}">
+            <button>{{ '停用' if account.enabled else '启用' }}</button>
+          </form>
+          <form class="row-form" action="{{ url_for('account_delete', username=account.username) }}" method="post">
+            <input type="hidden" name="csrf" value="{{ csrf() }}"><button>删除</button>
+          </form>
+          {% endif %}
+        </td>
       </tr>
-    {% else %}
-      <tr><td colspan="7" class="empty">还没有账号，请先创建管理员账号。</td></tr>
-    {% endfor %}
+    {% else %}<tr><td colspan="9" class="empty">还没有账号，请先创建管理员账号。</td></tr>{% endfor %}
     </tbody>
   </table></div>
 </section>
-{% if cloud %}
-<section class="panel">
-  <div class="section-heading"><h2>板端同步账号</h2><span class="section-meta">只读同步</span></div>
-  <p class="muted">这些账号来自开发板数据库，仅展示基本信息和授权范围，不能用于云端登录。</p>
-  <div class="table-wrap" role="region" aria-label="板端同步账号列表" tabindex="0"><table>
-    <thead><tr><th>账号 / 教工号</th><th>身份</th><th>邮箱</th><th>可查看楼栋</th><th>可查看学院</th><th>可查看班级</th></tr></thead>
-    <tbody>{% for account in board_accounts %}
-      <tr><td><strong>{{ account.username }}</strong></td>
-      <td><span class="pill {{ 'online' if account.role == 'admin' else 'queued' }}">{{ role_label[account.role] }}</span></td>
-      <td>{{ account.email or '—' }}</td><td>{{ account.buildings|join('、') or '—' }}</td>
-      <td>{{ account.departments|join('、') or '—' }}</td><td>{{ account.classes|join('、') or '—' }}</td></tr>
-    {% else %}<tr><td colspan="6" class="empty">尚未同步板端账号</td></tr>{% endfor %}</tbody>
-  </table></div>
-</section>
-{% endif %}
 {% endblock %}

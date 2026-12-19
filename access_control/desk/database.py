@@ -47,6 +47,8 @@ class Database:
                 "scope_buildings": "ALTER TABLE accounts ADD COLUMN scope_buildings TEXT NOT NULL DEFAULT '[]'",
                 "scope_departments": "ALTER TABLE accounts ADD COLUMN scope_departments TEXT NOT NULL DEFAULT '[]'",
                 "scope_classes": "ALTER TABLE accounts ADD COLUMN scope_classes TEXT NOT NULL DEFAULT '[]'",
+                "source": "ALTER TABLE accounts ADD COLUMN source TEXT NOT NULL DEFAULT 'board'",
+                "enabled": "ALTER TABLE accounts ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1",
             }
             for column, statement in account_migrations.items():
                 if column not in account_columns:
