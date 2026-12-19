@@ -6,6 +6,7 @@ import math
 import struct
 import subprocess
 import wave
+from threading import Thread
 from pathlib import Path
 
 LOG = logging.getLogger(__name__)
@@ -55,8 +56,16 @@ class Beeper:
                 [self.command, "-q"], stdin=subprocess.PIPE,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
-            # Both clips are under 64 KiB, so this fits in the pipe buffer.
-            self.process.stdin.write(sound)
-            self.process.stdin.close()
+            # The spoken clip is larger than the pipe buffer: feed it from a thread
+            # so the card/face handler is never blocked while it plays.
+            Thread(target=self._feed, args=(self.process, sound), daemon=True).start()
         except OSError as exc:
             LOG.warning("提示音播放失败：%s", exc)
+
+    @staticmethod
+    def _feed(process, sound):
+        try:
+            process.stdin.write(sound)
+            process.stdin.close()
+        except (OSError, ValueError):
+            pass  # replaced by a newer sound, or aplay exited
