@@ -111,6 +111,20 @@ def reset_password(database, username, password):
 def delete_account(database, username):
     username = username_for(username)
     with database.connection(write=True) as db:
+        account = db.execute(
+            "SELECT role, enabled, source FROM accounts WHERE username=?", (username,)
+        ).fetchone()
+        if account is None:
+            raise UserError("该云端账号不存在。")
+        if username.lower() == "cloudadmin":
+            raise UserError("cloudadmin 应急账号不能删除。")
+        if account["role"] == "admin" and account["enabled"]:
+            count = db.execute(
+                "SELECT COUNT(*) FROM accounts WHERE role='admin' AND enabled=1 AND username<>?",
+                (username,),
+            ).fetchone()[0]
+            if count < 1:
+                raise UserError("不能删除最后一个有效管理员。")
         if not db.execute("DELETE FROM accounts WHERE username=?", (username,)).rowcount:
             raise UserError("该云端账号不存在。")
 

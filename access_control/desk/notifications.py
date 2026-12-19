@@ -100,7 +100,7 @@ class Notifications:
         # Release the SQLite read transaction before SMTP or notification-log writes.
         with self.db.read_snapshot():
             for account in self.people.accounts():
-                if account["role"] != "counselor":
+                if account["role"] != "counselor" or not account.get("enabled", 1):
                     continue
                 if self._already_done(kind, period, account["username"]):
                     continue

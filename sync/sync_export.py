@@ -21,7 +21,7 @@ def export_snapshot(path=DB, clock=time.time):
             FROM students
         """).fetchall()
         accounts = db.execute("""
-            SELECT username, role, scope, email, scope_buildings, scope_departments, scope_classes
+            SELECT username, role, scope, email, scope_buildings, scope_departments, scope_classes, enabled
             FROM accounts
         """).fetchall()
         student_status = db.execute("""

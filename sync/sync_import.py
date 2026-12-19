@@ -20,8 +20,10 @@ BASE_FIELDS = {
     "commands": {"id", "student_id", "auth_event_id", "registration_id", "method", "status",
                  "created_at", "expires_at", "passage_id"},
 }
+ACCOUNT_FIELDS = BASE_FIELDS["accounts"] | {"enabled"}
 FIELDS = {
     **BASE_FIELDS,
+    "accounts": ACCOUNT_FIELDS,
     "student_status": {"student_id", "face_enrolled", "rfid_bound"},
 }
 V2_FIELDS = set(BASE_FIELDS)
@@ -41,8 +43,10 @@ def validate_snapshot(data, now):
         if name not in names:
             continue
         rows = data[name]
-        if not isinstance(rows, list) or any(not isinstance(row, dict) or set(row) != fields
-                                             for row in rows):
+        valid_rows = (lambda row: isinstance(row, dict) and
+                      (set(row) == BASE_FIELDS["accounts"] or set(row) == ACCOUNT_FIELDS)) \
+            if name == "accounts" else lambda row: isinstance(row, dict) and set(row) == fields
+        if not isinstance(rows, list) or any(not valid_rows(row) for row in rows):
             raise ValueError("Invalid snapshot fields")
     for student in data["students"]:
         if (not all(isinstance(student[key], str) for key in FIELDS["students"] - {"enabled"})
@@ -51,6 +55,8 @@ def validate_snapshot(data, now):
     for account in data["accounts"]:
         if not all(isinstance(account[key], str) for key in BASE_FIELDS["accounts"]) or not account["username"]:
             raise ValueError("Invalid account")
+        if "enabled" in account and account["enabled"] not in (0, 1):
+            raise ValueError("Invalid account status")
         if account["role"] not in ("admin", "manager", "counselor"):
             raise ValueError("Invalid account role")
         for key in ("scope_buildings", "scope_departments", "scope_classes"):
@@ -139,16 +145,17 @@ def import_snapshot(path, data, clock=time.time):
             db.execute("DELETE FROM accounts")
         else:
             db.execute("DELETE FROM accounts WHERE role = 'counselor'")
+        accounts = [dict(row, enabled=row.get("enabled", 1)) for row in data["accounts"]]
         db.executemany("""
             INSERT INTO students (id, name, building, room, department, class_name, enabled)
             VALUES (:id, :name, :building, :room, :department, :class_name, :enabled)
         """, data["students"])
         db.executemany("""
             INSERT INTO accounts (username, password_hash, role, scope, email,
-                                  scope_buildings, scope_departments, scope_classes)
+                                  scope_buildings, scope_departments, scope_classes, enabled)
             VALUES (:username, '!', :role, :scope, :email,
-                    :scope_buildings, :scope_departments, :scope_classes)
-        """, data["accounts"])
+                    :scope_buildings, :scope_departments, :scope_classes, :enabled)
+        """, accounts)
         db.executemany("""
             INSERT INTO registrations (id, student_id, night, note, method, kind, created_at)
             VALUES (:id, :student_id, :night, '', :method, :kind, :created_at)
