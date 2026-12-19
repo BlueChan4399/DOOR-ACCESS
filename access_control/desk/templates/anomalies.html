@@ -13,7 +13,8 @@
     {% for item in rows %}
       <tr><td class="nowrap">{{ item.at|stamp }}</td><td>{{ event_label[item.kind] }}</td><td>{{ item.name or '—' }}</td>
       <td>
-        {% if item.resolved_at %}<span class="pill completed">已处理</span><small>{{ item.resolution }}</small>
+        {% if item.resolved_at %}<span class="pill completed">已处理</span><small>{% if cloud %}处理说明：数据不可用{% else %}{{ item.resolution }}{% endif %}</small>
+        {% elif cloud %}<span class="pill queued">待处理</span><small>云端只读，请前往开发板本地后台处理</small>
         {% elif g.account.role == 'counselor' %}<span class="pill queued">待处理</span>
         {% else %}
         <form class="row-form" action="{{ url_for('review', event_id=item.id) }}" method="post">

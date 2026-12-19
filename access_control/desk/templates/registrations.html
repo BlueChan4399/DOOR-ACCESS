@@ -89,7 +89,9 @@
     </table>
   </div>
 </section>
-{% if g.account.role != 'counselor' %}
+{% if cloud %}
+<section class="panel"><p class="muted">云端仅查询已同步晚归登记。宿管补录请前往开发板本地后台。</p></section>
+{% elif g.account.role != 'counselor' %}
 <section class="panel">
   <details>
     <summary>宿管补录</summary>

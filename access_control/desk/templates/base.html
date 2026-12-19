@@ -59,7 +59,8 @@
         {% if g.account.scope_label %}<span class="scope-name">{{ g.account.scope_label }}</span>{% endif %}
       </div>
       <div class="toolbar-actions">
-        <a class="quiet-link" href="{{ url_for('kiosk') }}">门口屏 <span aria-hidden="true">↗</span></a>
+        {% if cloud %}<a class="quiet-link" href="{{ url_for('dashboard') }}#local-only">门口屏（请前往本地后台）</a>
+        {% else %}<a class="quiet-link" href="{{ url_for('kiosk') }}">门口屏 <span aria-hidden="true">↗</span></a>{% endif %}
       </div>
     </header>
 {% else %}
@@ -82,7 +83,7 @@
     <span> · 数据统计截止 {{ sync.cutoff|full_stamp }}（北京时间）</span>
     {% else %}<span> · 最近成功同步和统计截止时间未知</span>{% endif %}
   </section>
-  <p class="notice info">云端仅提供查询。人脸录入、RFID 绑定、人员修改、宿管补录、账号管理和硬件操作请前往开发板本地后台。</p>
+  <p id="local-only" class="notice info">云端仅提供查询。人脸录入、RFID 绑定、人员修改、宿管补录、账号管理和硬件操作请前往开发板本地后台。</p>
   {% endif %}
   {% block content %}{% endblock %}
 </main>

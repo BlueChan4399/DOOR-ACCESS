@@ -19,12 +19,12 @@
   </div>
   <div class="metric">
     <h2>已放行晚归通行</h2>
-    <strong>{{ metrics.opened|default('数据不可用', true) }} <small>次</small></strong>
+    <strong>{{ metrics.opened if metrics.opened is defined else '数据不可用' }} <small>次</small></strong>
   </div>
-  <div class="metric{% if metrics.anomalies.pending %} metric-attention{% endif %}">
+  <div class="metric{% if metrics.anomalies.available|default(true) and metrics.anomalies.pending %} metric-attention{% endif %}">
     <div class="metric-heading">
       <h2>待处理异常</h2>
-      <a href="{{ url_for('anomalies', first=day, last=day) }}">{% if metrics.anomalies.total %}查看 {{ metrics.anomalies.total }} 条异常{% else %}查看异常{% endif %}</a>
+      <a href="{{ url_for('anomalies', first=day, last=day) }}">{% if metrics.anomalies.available|default(true) %}{% if metrics.anomalies.total %}查看 {{ metrics.anomalies.total }} 条异常{% else %}查看异常{% endif %}{% else %}异常数据不可用{% endif %}</a>
     </div>
     <strong>{{ metrics.anomalies.pending }} <small>条</small></strong>
   </div>
