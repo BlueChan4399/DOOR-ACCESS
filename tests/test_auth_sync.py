@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from access_control.desk.database import Database
 from access_control.desk.people import People, password_hash
+from access_control.desk.policy import UserError
 from sync.auth_export import export_snapshot
 from sync.auth_import import import_snapshot
 
@@ -71,6 +72,33 @@ class AuthSyncTests(unittest.TestCase):
             """)
         with self.assertRaisesRegex(ValueError, "disabled"):
             import_snapshot(self.auth_path, self.payload(self.now + 30), lambda: self.now + 31)
+
+    def test_disable_auth_sync_invalidates_board_login(self):
+        self.assertTrue(import_snapshot(self.auth_path, self.payload(), lambda: self.now + 1))
+        with Database(self.auth_path).connection(write=True) as db:
+            db.execute("""
+                INSERT INTO auth_sync_metadata(key, value) VALUES ('auth_sync_disabled', '1')
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value
+            """)
+        people = People(SimpleNamespace(db=Database(self.auth_path, read_only=True), clock=lambda: self.now + 2))
+        self.assertIsNone(people.login("alice", "board-password"))
+
+    def test_last_admin_cannot_be_removed_downgraded_or_disabled(self):
+        with self.board.connection(write=True) as db:
+            db.execute("""
+                INSERT INTO accounts(username, password_hash, role, source, enabled)
+                VALUES ('admin-two', ?, 'admin', 'board', 1)
+            """, (password_hash("second-password"),))
+        service = SimpleNamespace(db=self.board, clock=lambda: self.now,
+                                  event=lambda *args, **kwargs: None)
+        people = People(service)
+        people.delete_account("alice")
+        with self.assertRaisesRegex(UserError, "最后一个有效管理员"):
+            people.set_account_enabled("admin-two", False)
+        with self.assertRaisesRegex(UserError, "最后一个有效管理员"):
+            people.delete_account("admin-two")
+        with self.assertRaisesRegex(UserError, "最后一个有效管理员"):
+            people.save_account("admin-two", "manager", "", buildings=["测试楼A"], create=False)
 
 
 if __name__ == "__main__":

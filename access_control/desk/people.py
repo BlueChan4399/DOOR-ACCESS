@@ -79,16 +79,19 @@ class People:
     def _board_auth_valid(self):
         try:
             with self.db.connection() as db:
-                row = db.execute(
-                    "SELECT value FROM auth_sync_metadata WHERE key='auth_valid_until'"
-                ).fetchone()
+                rows = {row["key"]: row["value"] for row in db.execute(
+                    "SELECT key, value FROM auth_sync_metadata "
+                    "WHERE key IN ('auth_valid_until', 'auth_sync_disabled')"
+                )}
         except sqlite3.OperationalError:
             return True
-        if row is None:
+        if rows.get("auth_sync_disabled") == "1":
+            return False
+        if "auth_valid_until" not in rows:
             return True
         try:
             now = self.service.clock() if hasattr(self.service, "clock") else time.time()
-            return now <= float(row["value"])
+            return now <= float(rows["auth_valid_until"])
         except (TypeError, ValueError):
             return False
 
@@ -145,6 +148,8 @@ class People:
     def save_account(self, username, role, password, email="", buildings=None,
                      departments=None, classes=None, create=False):
         username = username_for(username)
+        if username.lower() == "cloudadmin":
+            raise UserError("cloudadmin 是云端应急账号，不能由板端覆盖。")
         if role not in ("admin", "manager", "counselor"):
             raise UserError("未知的管理角色。")
         email = (email or "").strip()
@@ -166,6 +171,9 @@ class People:
             raise UserError("这个账号已不存在。")
         if create and not password:
             raise UserError("新账号须设置密码。")
+        if existing and existing["role"] == "admin" and existing.get("enabled", 1):
+            if role != "admin":
+                self._require_another_admin(username)
         if create:
             hashed = password_hash(password)
         elif password:
@@ -204,17 +212,33 @@ class People:
         account = self.account(username)
         if account is None:
             raise UserError("这个账号已不存在。")
+        if account["role"] == "admin" and account.get("enabled", 1):
+            self._require_another_admin(username)
         with self.db.connection(write=True) as db:
             db.execute("DELETE FROM accounts WHERE username = ?", (username,))
             self.service.event(db, self.service.clock(), "roster_change", detail=f"账号 {username} 删除")
 
     def set_account_enabled(self, username, enabled):
+        account = self.account(username)
+        if account is None:
+            raise UserError("这个账号已不存在。")
+        if account["role"] == "admin" and account.get("enabled", 1) and not enabled:
+            self._require_another_admin(username)
         with self.db.connection(write=True) as db:
             if not db.execute("UPDATE accounts SET enabled = ? WHERE username = ?",
                               (int(enabled), username)).rowcount:
                 raise UserError("这个账号已不存在。")
             self.service.event(db, self.service.clock(), "roster_change",
                                detail=f"账号 {username} {'启用' if enabled else '停用'}")
+
+    def _require_another_admin(self, username):
+        with self.db.connection() as db:
+            count = db.execute(
+                "SELECT COUNT(*) FROM accounts "
+                "WHERE role='admin' AND enabled=1 AND username <> ?", (username,)
+            ).fetchone()[0]
+        if count < 1:
+            raise UserError("不能删除、停用或降级最后一个有效管理员。")
 
     def get_student(self, student_id):
         with self.db.connection() as db:

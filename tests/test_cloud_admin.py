@@ -334,6 +334,16 @@ class CloudAdminTests(unittest.TestCase):
         with self.cloud.connection() as db:
             self.assertEqual(db.execute("SELECT status FROM notification_log").fetchone()[0], "sent")
 
+    def test_disabled_counselor_is_not_emailed(self):
+        with self.cloud.connection(write=True) as db:
+            db.execute("UPDATE accounts SET enabled=0 WHERE username='advisor'")
+        service = SimpleNamespace(db=self.cloud, clock=lambda: NOW, policy={})
+        reports = Reports(service)
+        notifications = Notifications(dict(self.config.email, enabled=True), People(service), reports, service)
+        with patch.object(notifications, "_send") as send:
+            self.assertEqual(notifications._send_kind("weekly", "disabled-period", FIRST, LAST, 3, "本周"), [])
+        send.assert_not_called()
+
     def test_standalone_cheroot_service_starts(self):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
