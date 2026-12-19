@@ -169,15 +169,21 @@ class CloudAdminTests(unittest.TestCase):
                 body = response.get_data(as_text=True)
                 self.assertIn("rootadmin", body)
                 self.assertIn("dorm", body)
+                self.assertIn("board-admin", body)
+                self.assertIn("板端同步账号", body)
                 self.assertNotIn("password_hash", body)
             else:
                 self.assertEqual(client.get("/admin/accounts").status_code, 403)
 
     def test_sync_allowlist_idempotence_and_auth_and_notification_log_isolation(self):
         serialized = json.dumps(self.payload)
+        self.assertEqual(self.payload["version"], 3)
+        self.assertEqual(self.payload["student_status"][0]["face_enrolled"], 1)
+        self.assertEqual(self.payload["student_status"][0]["rfid_bound"], 1)
         for excluded in ("SYNTHETIC-CARD", "SYNTHETIC_BOARD_HASH", "PRIVATE-TEST-NOTE",
-                         "password_hash", "board-admin", "vector"):
+                         "password_hash", "vector"):
             self.assertNotIn(excluded, serialized)
+        self.assertIn('"board-admin"', serialized)
         with self.cloud.connection(write=True) as db:
             db.execute("""
                 INSERT INTO notification_log(kind,period,account,status,sent_at)
@@ -195,6 +201,10 @@ class CloudAdminTests(unittest.TestCase):
         self.assertEqual(len(self.runtime.reports.roster(before)), 1)
         with self.cloud.connection() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM registrations").fetchone()[0], 18)
+            status = db.execute(
+                "SELECT face_enrolled, rfid_bound FROM sync_student_status WHERE student_id='FAKE-A'"
+            ).fetchone()
+            self.assertEqual(tuple(status), (1, 1))
             self.assertEqual(db.execute("SELECT COUNT(*) FROM notification_log").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT password_hash FROM accounts").fetchone()[0], "!")
         bad = copy.deepcopy(newer)
@@ -240,6 +250,22 @@ class CloudAdminTests(unittest.TestCase):
             create_account(self.auth, "no-scope", PASSWORD, "counselor")
         with self.assertRaises(UserError):
             create_account(self.auth, "advisor", PASSWORD, "admin")
+
+    def test_legacy_snapshots_leave_student_status_unavailable(self):
+        for version, excluded in ((1, ("events", "commands", "student_status")),
+                                  (2, ("student_status",))):
+            legacy = copy.deepcopy(self.payload)
+            legacy["version"] = version
+            for name in excluded:
+                legacy.pop(name)
+            database = Database(self.root / f"legacy-v{version}.sqlite3")
+            database.initialize("board")
+            self.assertTrue(import_snapshot(database.path, legacy, lambda: NOW + 1))
+            with database.connection() as db:
+                marker = db.execute(
+                    "SELECT value FROM metadata WHERE key='mail_sync_student_status'"
+                ).fetchone()[0]
+                self.assertEqual(marker, "0")
 
     def test_cloud_config_rejects_public_bind_hardware_and_email(self):
         sample = self.config_path.read_text(encoding="utf-8")

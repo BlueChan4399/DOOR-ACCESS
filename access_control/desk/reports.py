@@ -242,9 +242,21 @@ class Reports:
 
     def roster(self, account, name="", student_id="", building="", department="", class_name=""):
         scope, values = self._scope(account)
+        with self.db.connection() as db:
+            has_status_table = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_student_status'"
+            ).fetchone() is not None
+        status_join = " LEFT JOIN sync_student_status st ON st.student_id = s.id" if has_status_table else ""
+        status_columns = (
+            "CASE WHEN (SELECT value FROM metadata WHERE key='mail_sync_student_status') = '1' "
+            "THEN st.face_enrolled END AS face_enrolled, "
+            "CASE WHEN (SELECT value FROM metadata WHERE key='mail_sync_student_status') = '1' "
+            "THEN st.rfid_bound END AS rfid_bound"
+            if has_status_table else "NULL AS face_enrolled, NULL AS rfid_bound"
+        )
         sql = ("SELECT s.id, s.name, s.building, s.room, s.department, s.class_name, s.enabled, "
-               "s.card, (SELECT COUNT(*) FROM face_samples f WHERE f.student_id = s.id) AS samples "
-               "FROM students s WHERE 1=1" + scope)
+               "s.card, (SELECT COUNT(*) FROM face_samples f WHERE f.student_id = s.id) AS samples, "
+               + status_columns + " FROM students s" + status_join + " WHERE 1=1" + scope)
         for field, value in (("name", name), ("id", student_id), ("building", building),
                              ("department", department), ("class_name", class_name)):
             if value:

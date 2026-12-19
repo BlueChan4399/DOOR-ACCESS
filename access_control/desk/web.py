@@ -556,7 +556,10 @@ def create_app(runtime, secret):
     @app.get("/admin/accounts")
     @staff("admin")
     def accounts():
-        return render_template("accounts.html", accounts=people.accounts())
+        return render_template(
+            "accounts.html", accounts=people.accounts(),
+            board_accounts=runtime.board_accounts() if cloud else [],
+        )
 
     @app.route("/admin/accounts/new", methods=["GET", "POST"])
     @staff("admin")

@@ -131,6 +131,16 @@ class CloudRuntime:
             ).fetchone()
         return bool(marker and marker[0] == "1")
 
+    def board_accounts(self):
+        with self.db.connection() as db:
+            rows = db.execute(
+                """SELECT username, password_hash, role, scope, email,
+                          scope_buildings, scope_departments, scope_classes
+                   FROM accounts ORDER BY CASE role WHEN 'admin' THEN 0
+                          WHEN 'manager' THEN 1 ELSE 2 END, username"""
+            ).fetchall()
+        return [People._account_view(row) for row in rows]
+
     def sync_status(self):
         with self.db.connection() as db:
             times = {row["key"]: float(row["value"]) for row in db.execute(

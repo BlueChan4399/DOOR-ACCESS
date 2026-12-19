@@ -22,7 +22,13 @@ def export_snapshot(path=DB, clock=time.time):
         """).fetchall()
         accounts = db.execute("""
             SELECT username, role, scope, email, scope_buildings, scope_departments, scope_classes
-            FROM accounts WHERE role = 'counselor'
+            FROM accounts
+        """).fetchall()
+        student_status = db.execute("""
+            SELECT s.id AS student_id,
+                   EXISTS(SELECT 1 FROM face_samples f WHERE f.student_id = s.id) AS face_enrolled,
+                   CASE WHEN s.card IS NOT NULL AND s.card <> '' THEN 1 ELSE 0 END AS rfid_bound
+            FROM students s
         """).fetchall()
         registrations = db.execute("""
             SELECT id, student_id, night, method, kind, created_at
@@ -38,9 +44,10 @@ def export_snapshot(path=DB, clock=time.time):
             FROM commands
         """).fetchall()
         return {
-            "version": 2, "exported_at": exported_at,
+            "version": 3, "exported_at": exported_at,
             "students": [dict(row) for row in students],
             "accounts": [dict(row) for row in accounts],
+            "student_status": [dict(row) for row in student_status],
             "registrations": [dict(row) for row in registrations],
             "events": [dict(row) for row in events],
             "commands": [dict(row) for row in commands],

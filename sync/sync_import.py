@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DB = ROOT / ".local/mail-server/access.sqlite3"
 MAX_BYTES = 10 * 1024 * 1024
-FIELDS = {
+BASE_FIELDS = {
     "students": {"id", "name", "building", "room", "department", "class_name", "enabled"},
     "accounts": {"username", "role", "scope", "email", "scope_buildings",
                  "scope_departments", "scope_classes"},
@@ -20,12 +20,18 @@ FIELDS = {
     "commands": {"id", "student_id", "auth_event_id", "registration_id", "method", "status",
                  "created_at", "expires_at", "passage_id"},
 }
+FIELDS = {
+    **BASE_FIELDS,
+    "student_status": {"student_id", "face_enrolled", "rfid_bound"},
+}
+V2_FIELDS = set(BASE_FIELDS)
 
 
 def validate_snapshot(data, now):
-    if not isinstance(data, dict) or data.get("version") not in (1, 2):
+    if not isinstance(data, dict) or data.get("version") not in (1, 2, 3):
         raise ValueError("Unsupported version")
-    names = {"students", "accounts", "registrations"} if data["version"] == 1 else set(FIELDS)
+    names = ({"students", "accounts", "registrations"} if data["version"] == 1
+             else V2_FIELDS if data["version"] == 2 else set(FIELDS))
     if set(data) != {"version", "exported_at", *names}:
         raise ValueError("Unexpected snapshot fields")
     exported_at = float(data["exported_at"])
@@ -43,9 +49,9 @@ def validate_snapshot(data, now):
                 or not student["id"] or student["enabled"] not in (0, 1)):
             raise ValueError("Invalid student")
     for account in data["accounts"]:
-        if not all(isinstance(account[key], str) for key in FIELDS["accounts"]) or not account["username"]:
+        if not all(isinstance(account[key], str) for key in BASE_FIELDS["accounts"]) or not account["username"]:
             raise ValueError("Invalid account")
-        if account["role"] != "counselor":
+        if account["role"] not in ("admin", "manager", "counselor"):
             raise ValueError("Invalid account role")
         for key in ("scope_buildings", "scope_departments", "scope_classes"):
             scope = json.loads(account[key])
@@ -59,7 +65,7 @@ def validate_snapshot(data, now):
             raise ValueError("Invalid registration")
         if not math.isfinite(float(row["created_at"])):
             raise ValueError("Invalid registration time")
-    if data["version"] == 2:
+    if data["version"] >= 2:
         for row in data["events"]:
             if (not isinstance(row["id"], int) or not isinstance(row["night"], str)
                     or row["anomaly"] not in (0, 1) or not math.isfinite(float(row["at"]))):
@@ -70,6 +76,11 @@ def validate_snapshot(data, now):
                     or not math.isfinite(float(row["created_at"]))
                     or not math.isfinite(float(row["expires_at"]))):
                 raise ValueError("Invalid command")
+    if data["version"] == 3:
+        for row in data["student_status"]:
+            if (row["face_enrolled"] not in (0, 1)
+                    or row["rfid_bound"] not in (0, 1)):
+                raise ValueError("Invalid student status")
     return exported_at
 
 
@@ -85,6 +96,13 @@ def import_snapshot(path, data, clock=time.time):
         mode = db.execute("SELECT value FROM metadata WHERE key='mode'").fetchone()
         if not mode or mode[0] != "board":
             raise ValueError("Not an initialized mail database")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS sync_student_status (
+                student_id TEXT PRIMARY KEY REFERENCES students(id) ON DELETE CASCADE,
+                face_enrolled INTEGER NOT NULL CHECK(face_enrolled IN (0, 1)),
+                rfid_bound INTEGER NOT NULL CHECK(rfid_bound IN (0, 1))
+            )
+        """)
         for table in ("face_samples",):
             if db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
                 raise ValueError("Not a mail-only database")
@@ -98,7 +116,8 @@ def import_snapshot(path, data, clock=time.time):
                 db.rollback()
                 return False
 
-        complete = data["version"] == 2
+        complete = data["version"] >= 2
+        status_complete = data["version"] >= 3
         # Board records are append-only (students can be disabled). A reset or
         # incomplete source database must never erase the last working mirror.
         incoming_students = {row["id"] for row in data["students"]}
@@ -115,7 +134,11 @@ def import_snapshot(path, data, clock=time.time):
         db.execute("DELETE FROM cycles")
         db.execute("DELETE FROM registrations")
         db.execute("DELETE FROM students")
-        db.execute("DELETE FROM accounts WHERE role = 'counselor'")
+        db.execute("DELETE FROM sync_student_status")
+        if status_complete:
+            db.execute("DELETE FROM accounts")
+        else:
+            db.execute("DELETE FROM accounts WHERE role = 'counselor'")
         db.executemany("""
             INSERT INTO students (id, name, building, room, department, class_name, enabled)
             VALUES (:id, :name, :building, :room, :department, :class_name, :enabled)
@@ -130,6 +153,11 @@ def import_snapshot(path, data, clock=time.time):
             INSERT INTO registrations (id, student_id, night, note, method, kind, created_at)
             VALUES (:id, :student_id, :night, '', :method, :kind, :created_at)
         """, data["registrations"])
+        if status_complete:
+            db.executemany("""
+                INSERT INTO sync_student_status(student_id, face_enrolled, rfid_bound)
+                VALUES (:student_id, :face_enrolled, :rfid_bound)
+            """, data["student_status"])
         if complete:
             db.executemany("""
                 INSERT INTO events (id, at, night, kind, student_id, cycle_id, detail, anomaly, resolved_at, resolution)
@@ -146,7 +174,8 @@ def import_snapshot(path, data, clock=time.time):
             INSERT INTO metadata(key, value) VALUES (?, ?)
             ON CONFLICT(key) DO UPDATE SET value=excluded.value
         """, [("mail_sync_exported_at", str(exported_at)), ("mail_sync_received_at", str(clock())),
-               ("mail_sync_hardware", "1" if complete else "0")])
+               ("mail_sync_hardware", "1" if complete else "0"),
+               ("mail_sync_student_status", "1" if status_complete else "0")])
         db.commit()
         return True
     except BaseException:
@@ -166,7 +195,7 @@ def main():
     data = json.loads(raw)
     changed = import_snapshot(args.db, data)
     print("SYNC OK" if changed else "SYNC OK (already imported)")
-    for name in ("students", "accounts", "registrations", "events", "commands"):
+    for name in ("students", "accounts", "student_status", "registrations", "events", "commands"):
         if name in data:
             print(name + ":", len(data[name]))
 
