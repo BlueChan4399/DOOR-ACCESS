@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}人员管理 · 宿舍门禁{% endblock %}
 {% block content %}
-<header class="page-heading"><h1>人员管理</h1><a class="primary button" href="{{ url_for('new_student') }}">添加人员</a></header>
+<header class="page-heading"><h1>人员管理</h1>{% if cloud %}<p class="muted">云端仅查询已同步人员。人员修改、人脸录入和 RFID 绑定请前往开发板本地后台。</p>{% else %}<a class="primary button" href="{{ url_for('new_student') }}">添加人员</a>{% endif %}</header>
 <section class="panel">
   <div class="table-wrap" role="region" aria-label="学生人员名单" tabindex="0"><table>
     <thead><tr><th scope="col">学号 / 姓名</th><th scope="col">楼栋 / 宿舍</th><th scope="col">学院</th><th scope="col">班级</th><th scope="col">人脸</th><th scope="col">卡片</th><th scope="col">账号状态</th><th scope="col">管理</th></tr></thead>
@@ -11,7 +11,7 @@
       <td>{{ student.department }}</td><td>{{ student.class_name or '—' }}</td><td>{{ '已录入' if student.samples else '待录入' }}</td>
       <td>{{ '已绑定' if student.card else '待绑定' }}</td>
       <td><span class="pill {{ 'online' if student.enabled else 'off' }}">{{ '启用' if student.enabled else '停用' }}</span></td>
-      <td><a href="{{ url_for('person', student_id=student.id) }}">编辑</a></td></tr>
+      <td>{% if cloud %}<span class="muted">只读</span>{% else %}<a href="{{ url_for('person', student_id=student.id) }}">编辑</a>{% endif %}</td></tr>
     {% else %}<tr><td colspan="8" class="empty">请先添加参与演示的人员</td></tr>{% endfor %}
     </tbody>
   </table></div>

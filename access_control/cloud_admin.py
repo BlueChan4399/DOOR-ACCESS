@@ -122,9 +122,14 @@ class CloudRuntime:
         self.reports = Reports(self.service)
         self.people = People(SimpleNamespace(db=auth_database(config)))
         self.notifications = None
+
+    @property
+    def hardware_sync_available(self):
         with self.db.connection() as db:
-            marker = db.execute("SELECT value FROM metadata WHERE key='mail_sync_hardware'").fetchone()
-        self.hardware_sync_available = bool(marker and marker[0] == "1")
+            marker = db.execute(
+                "SELECT value FROM metadata WHERE key='mail_sync_hardware'"
+            ).fetchone()
+        return bool(marker and marker[0] == "1")
 
     def sync_status(self):
         with self.db.connection() as db:

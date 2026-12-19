@@ -16,7 +16,7 @@
     <tbody>
     {% for item in events %}
       <tr><td class="nowrap">{{ item.at|stamp }}</td><td>{{ '识别失败' if item.kind == 'auth_denied' else '识别成功并放行' }}</td>
-      <td>{{ item.name or '—' }}</td><td>{{ method_label.get(item.detail, item.detail) or '—' }}</td></tr>
+      <td>{{ item.name or '—' }}</td><td>{% if cloud %}识别方式：数据不可用{% else %}{{ method_label.get(item.detail, item.detail) or '—' }}{% endif %}</td></tr>
     {% else %}<tr><td colspan="4" class="empty">该时段暂无事件</td></tr>{% endfor %}
     </tbody>
   </table></div>

@@ -3,7 +3,8 @@
 {% block content %}
 <header class="page-heading">
   <h1>账号管理</h1>
-  <a class="primary button" href="{{ url_for('account_new') }}">新增账号</a>
+  {% if cloud %}<p class="muted">云端仅展示已同步账号。账号创建、修改和密码管理请前往开发板本地后台。</p>
+  {% else %}<a class="primary button" href="{{ url_for('account_new') }}">新增账号</a>{% endif %}
 </header>
 <section class="panel">
   <div class="table-wrap" role="region" aria-label="系统账号列表" tabindex="0"><table>
@@ -17,7 +18,7 @@
         <td>{{ account.buildings|join('、') or '—' }}</td>
         <td>{{ account.departments|join('、') or '—' }}</td>
         <td>{{ account.classes|join('、') or '—' }}</td>
-        <td><a href="{{ url_for('account_edit', username=account.username) }}">编辑</a></td>
+        <td>{% if cloud %}<span class="muted">只读</span>{% else %}<a href="{{ url_for('account_edit', username=account.username) }}">编辑</a>{% endif %}</td>
       </tr>
     {% else %}
       <tr><td colspan="7" class="empty">还没有账号，请先创建管理员账号。</td></tr>

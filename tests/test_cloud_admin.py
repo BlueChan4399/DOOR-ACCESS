@@ -135,9 +135,9 @@ class CloudAdminTests(unittest.TestCase):
         client = self.login("rootadmin", "admin")
         page = client.get("/admin").get_data(as_text=True)
         token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
-        for route in ("/door", "/api/door", "/api/door/preview.jpg", "/admin/access", "/admin/anomalies",
+        for route in ("/door", "/api/door", "/api/door/preview.jpg",
                       "/admin/people/new", "/admin/people/FAKE-A", "/api/admin/people/FAKE-A/face",
-                      "/api/admin/recent-card", "/admin/accounts", "/admin/accounts/new",
+                      "/api/admin/recent-card", "/admin/accounts/new",
                       "/admin/accounts/rootadmin", "/demo"):
             self.assertEqual(client.get(route).status_code, 403, route)
         for route in ("/admin/registrations/manual", "/admin/anomalies/1/review", "/admin/people/new",
@@ -152,6 +152,23 @@ class CloudAdminTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             with self.runtime.db.connection(write=True):
                 pass
+
+    def test_cloud_read_pages_and_account_listing(self):
+        for username, role in (("rootadmin", "admin"), ("dorm", "manager"), ("advisor", "counselor")):
+            client = self.login(username, role)
+            for route in ("/admin/access?" + DATE_ARGS, "/admin/anomalies?" + DATE_ARGS):
+                response = client.get(route)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("门禁", response.get_data(as_text=True))
+            if role == "admin":
+                response = client.get("/admin/accounts")
+                self.assertEqual(response.status_code, 200)
+                body = response.get_data(as_text=True)
+                self.assertIn("rootadmin", body)
+                self.assertIn("dorm", body)
+                self.assertNotIn("password_hash", body)
+            else:
+                self.assertEqual(client.get("/admin/accounts").status_code, 403)
 
     def test_sync_allowlist_idempotence_and_auth_and_notification_log_isolation(self):
         serialized = json.dumps(self.payload)
@@ -246,6 +263,14 @@ class CloudAdminTests(unittest.TestCase):
         with self.cloud.connection(write=True) as db:
             db.execute("DELETE FROM metadata WHERE key='mail_sync_received_at'")
         self.assertTrue(self.runtime.sync_status()["legacy"])
+        with self.cloud.connection(write=True) as db:
+            db.execute("INSERT OR REPLACE INTO metadata(key, value) VALUES ('mail_sync_hardware', '1')")
+        self.assertTrue(self.runtime.hardware_sync_available)
+        metrics = self.runtime.reports.summary(self.runtime.people.account("rootadmin"), LAST,
+                                               include_hardware=self.runtime.hardware_sync_available)
+        self.assertEqual(metrics["opened"], 0)
+        dashboard = self.login("rootadmin", "admin").get("/admin?day=" + LAST).get_data(as_text=True)
+        self.assertIn(">0 <small>次</small>", dashboard)
 
     def test_concurrent_sync_read_and_mail_recipient_statistics_are_consistent(self):
         account = self.runtime.people.account("rootadmin")

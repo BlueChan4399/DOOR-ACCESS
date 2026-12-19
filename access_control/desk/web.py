@@ -118,7 +118,10 @@ def create_app(runtime, secret):
     if cloud and runtime.config.web.get("trust_proxy", False):
         from werkzeug.middleware.proxy_fix import ProxyFix
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
-    cloud_reads = {"index", "dashboard", "registrations", "export_csv", "roster", "static", "login"}
+    cloud_reads = {
+        "index", "dashboard", "registrations", "export_csv", "roster",
+        "access_log", "anomalies", "accounts", "static", "login",
+    }
     app.config.update(
         SECRET_KEY=secret, SESSION_COOKIE_NAME="door_cloud_session" if cloud else "door_model_session", SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=runtime.config.web["secure_cookie"],
