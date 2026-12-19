@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}通行流水 · 宿舍门禁{% endblock %}
 {% block content %}
-<header class="page-heading"><div><h1>通行流水</h1><p>{% if sensors_enabled %}分别查看识别、舵机动作、开门确认和通行核销。{% else %}查看识别、舵机动作和开门结果。{% endif %}</p></div></header>
+<header class="page-heading"><h1>通行流水</h1></header>
 <section class="panel">
   <form class="filters" method="get">
     {% include 'dates.html' %}
@@ -11,11 +11,11 @@
 </section>
 <section class="panel">
   <h2>门禁事件</h2>
-  <div class="table-wrap"><table>
-    <thead><tr><th>时间</th><th>事件</th><th>人员</th><th>详情</th></tr></thead>
+  <div class="table-wrap" role="region" aria-label="门禁事件" tabindex="0"><table>
+    <thead><tr><th scope="col">时间</th><th scope="col">事件</th><th scope="col">人员</th><th scope="col">识别方式</th></tr></thead>
     <tbody>
     {% for item in events %}
-      <tr><td class="nowrap">{{ item.at|stamp }}</td><td>{{ event_label[item.kind] }}</td>
+      <tr><td class="nowrap">{{ item.at|stamp }}</td><td>{{ '识别失败' if item.kind == 'auth_denied' else '识别成功并放行' }}</td>
       <td>{{ item.name or '—' }}</td><td>{{ method_label.get(item.detail, item.detail) or '—' }}</td></tr>
     {% else %}<tr><td colspan="4" class="empty">该时段暂无事件</td></tr>{% endfor %}
     </tbody>

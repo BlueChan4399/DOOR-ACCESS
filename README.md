@@ -15,7 +15,7 @@ bash scripts/install.sh --web-only
 .venv/bin/python -m access_control --config config/demo.toml serve --seed-demo
 ```
 
-打开 [演示台](http://127.0.0.1:8000/demo)。账号为 `demo`，密码为 `Demo-Access-2026`。点「模拟识别」，门打开后点「模拟进入」，再到「晚归登记」和「通行流水」查看结果。也可以试陌生卡、手动推门和模拟外出。演示服务只监听本机，使用独立的模拟数据。
+打开 [本机后台](http://127.0.0.1:8000/admin)，选择管理员身份。账号为 `demo`，密码为 `Demo-Access-2026`。演示服务只监听本机，使用独立的演示数据。
 
 ## 在 RK3568 上运行
 

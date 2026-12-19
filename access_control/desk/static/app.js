@@ -1,5 +1,129 @@
 "use strict";
 
+const workspaceMenu = document.querySelector("[data-workspace-menu]");
+if (workspaceMenu && window.matchMedia) {
+  const compact = window.matchMedia("(max-width: 860px)");
+  const syncMenu = () => { workspaceMenu.open = !compact.matches; };
+  syncMenu();
+  if (compact.addEventListener) compact.addEventListener("change", syncMenu);
+}
+
+function initializeFilterPicker(picker) {
+  const input = picker.querySelector("[data-picker-input]");
+  const toggle = picker.querySelector("[data-picker-toggle]");
+  const menu = picker.querySelector("[data-picker-menu]");
+  const list = picker.querySelector("[data-picker-choices]");
+  const empty = picker.querySelector("[data-picker-empty]");
+
+  const normalize = (text) => text.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+  const values = [{ value: "", label: "全部", alias: "" }];
+  for (const option of picker.querySelectorAll("datalist option")) {
+    values.push({ value: option.value, label: option.value, alias: option.dataset.alias || "" });
+  }
+  const options = values.map(({ value, label, alias }, index) => {
+    const element = document.createElement("div");
+    element.id = `${list.id}-${index}`;
+    element.className = "filter-picker-option";
+    element.dataset.value = value;
+    element.textContent = label;
+    element.setAttribute("role", "option");
+    element.setAttribute("aria-selected", "false");
+    list.append(element);
+    return { element, keywords: normalize(`${label} ${alias}`) };
+  });
+
+  input.removeAttribute("list");
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-controls", list.id);
+  input.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("aria-controls", list.id);
+  toggle.setAttribute("aria-expanded", "false");
+  picker.dataset.enhanced = "";
+  toggle.hidden = false;
+
+  let visible = [];
+  let active = null;
+
+  function highlight(option) {
+    if (active) active.setAttribute("aria-selected", "false");
+    active = option;
+    if (active) {
+      active.setAttribute("aria-selected", "true");
+      input.setAttribute("aria-activedescendant", active.id);
+      active.scrollIntoView({ block: "nearest" });
+    } else {
+      input.removeAttribute("aria-activedescendant");
+    }
+  }
+
+  function setOpen(open) {
+    menu.hidden = !open;
+    input.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-expanded", String(open));
+    highlight(null);
+  }
+
+  function show(query = "") {
+    const keyword = normalize(query);
+    visible = [];
+    for (const { element, keywords } of options) {
+      element.hidden = !keywords.includes(keyword);
+      if (!element.hidden) visible.push(element);
+    }
+    empty.hidden = visible.length > 0;
+    setOpen(true);
+    menu.classList.remove("align-end");
+    if (menu.getBoundingClientRect().right > document.documentElement.clientWidth - 12) {
+      menu.classList.add("align-end");
+    }
+    menu.scrollTop = 0;
+  }
+
+  function choose(option) {
+    input.value = option.dataset.value;
+    setOpen(false);
+  }
+
+  input.addEventListener("click", () => { if (menu.hidden) show(); });
+  input.addEventListener("input", () => show(input.value));
+  toggle.addEventListener("mousedown", (event) => event.preventDefault());
+  toggle.addEventListener("click", () => { if (menu.hidden) show(); else setOpen(false); });
+  list.addEventListener("mousedown", (event) => event.preventDefault());
+  list.addEventListener("click", (event) => {
+    const option = event.target.closest("[role=option]");
+    if (option) choose(option);
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!menu.hidden && !picker.contains(event.target)) setOpen(false);
+  });
+
+  input.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Escape" || event.key === "Tab") {
+      if (!menu.hidden && event.key === "Escape") event.preventDefault();
+      setOpen(false);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (menu.hidden) show();
+      if (visible.length === 0) return;
+      const index = visible.indexOf(active);
+      const next = event.key === "ArrowDown"
+        ? Math.min(index + 1, visible.length - 1)
+        : (index < 0 ? visible.length - 1 : Math.max(index - 1, 0));
+      highlight(visible[next]);
+    } else if (event.key === "Enter" && !menu.hidden) {
+      const option = active || (visible.length === 1 ? visible[0] : null);
+      if (option) {
+        event.preventDefault();
+        choose(option);
+      }
+    }
+  });
+}
+
+document.querySelectorAll("[data-filter-picker]").forEach(initializeFilterPicker);
+
 function setText(id, text) {
   const node = document.getElementById(id);
   if (node && node.textContent !== text) {

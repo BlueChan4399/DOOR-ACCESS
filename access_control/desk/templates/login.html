@@ -4,31 +4,25 @@
 {% block content %}
 {% if not role %}
 <section class="login-choose" aria-labelledby="role-title">
-  <div class="identity-hero">
-    <div>
-      <p class="dashboard-kicker">DORM ACCESS</p>
-      <h1 id="role-title">选择身份</h1>
-      <p>请选择登录身份，然后使用对应账号进入系统。</p>
-    </div>
-  </div>
+  <header class="page-heading">
+    <h1 id="role-title">选择身份</h1>
+  </header>
   {% if error %}<p class="notice warn" role="alert">{{ error }}</p>{% endif %}
   <input type="hidden" name="csrf" value="{{ csrf() }}">
   <div class="login-role-grid">
+    {% set role_icons = {'manager': 'calendar', 'counselor': 'person', 'admin': 'account'} %}
     {% for key, item in roles.items() %}
     <a class="panel login-role-card" href="{{ url_for('login', role=key) }}">
-      <span class="identity-code">{{ item.code }}</span>
+      <span class="role-icon" aria-hidden="true"><span class="nav-icon icon-{{ role_icons[key] }}"></span></span>
       <h2>{{ item.label }}</h2>
-      <p>{{ item.description }}</p>
-      <span class="text-button">进入登录 →</span>
+      <span>进入登录 <span aria-hidden="true">→</span></span>
     </a>
     {% endfor %}
   </div>
-  <p class="identity-note">宿管使用管理员分配的账号；辅导员使用教工号；管理员负责账号和权限管理。</p>
 </section>
 {% else %}
 <section class="panel login-panel" aria-labelledby="login-title">
   <a class="back-link" href="{{ url_for('login') }}">← 选择其他身份</a>
-  <p class="dashboard-kicker">{{ roles[role].code }}</p>
   <h1 id="login-title">{{ roles[role].label }}登录</h1>
   <p class="muted">{{ roles[role].description }}</p>
   {% if error %}<p class="notice warn" role="alert">{{ error }}</p>{% endif %}

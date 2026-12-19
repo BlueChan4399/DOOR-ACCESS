@@ -3,6 +3,57 @@ from datetime import date, timedelta
 from .database import student_in_scope
 from .policy import UserError
 
+
+DORM_BUILDINGS = {
+    f"学{number}楼": f"学{chinese}楼"
+    for number, chinese in enumerate("一 二 三 四 五 六 七 八 九 十 十一 十二 十三 十四 十五 十六 十七 十八".split(), 1)
+}
+_BUILDING_ALIASES = {**DORM_BUILDINGS, **{legacy: name for name, legacy in DORM_BUILDINGS.items()}}
+CAMPUS_DEPARTMENTS = (
+    "教育学部",
+    "地理科学学部",
+    "心理学部",
+    "哲学学院",
+    "经济与工商管理学院",
+    "法学院",
+    "马克思主义学院",
+    "社会学院",
+    "体育与运动学院",
+    "文学院",
+    "国际中文教育学院",
+    "外国语言文学学院",
+    "新闻传播学院",
+    "历史学院",
+    "数学科学学院",
+    "物理与天文学院",
+    "化学学院",
+    "系统科学学院",
+    "统计学院",
+    "环境学院",
+    "生命科学学院",
+    "人工智能学院",
+    "政府管理学院",
+    "艺术与传媒学院",
+    "继续教育与教师培训学院",
+    "一带一路学院",
+    "未来教育学院",
+    "文理学院",
+    "国家安全与应急管理学院",
+    "未来设计学院",
+    "未来技术学院",
+    "湾区国际商学院",
+    "湾区应用心理学院",
+    "数据科学与工程学院",
+    "励耘学院",
+    "瀚德学院",
+    "水科学研究院",
+    "中国基础教育质量监测协同创新中心",
+    "文化创新与传播研究院",
+    "中国教育与社会发展研究院",
+    "中华文化研究院 | 京师书院",
+    "高等研究院",
+)
+
 EVENT_LABELS = {
     "auth_ok": "身份识别成功", "auth_denied": "识别未通过", "registration": "已登记",
     "door_open": "门已打开", "door_closed": "门已关好", "unexpected_open": "非系统开门",
@@ -56,6 +107,16 @@ class Reports:
             return " AND 1 = 0", []
         return " AND " + " AND ".join(conditions), values
 
+    def scoped_departments(self, account):
+        scope, args = self._scope(account)
+        with self.db.connection() as db:
+            rows = db.execute(
+                "SELECT DISTINCT s.department FROM students s WHERE s.department <> ''"
+                + scope + " ORDER BY s.department",
+                args,
+            ).fetchall()
+        return [row["department"] for row in rows]
+
     def registrations(self, account, first, last, method="", department="", building="", kind="", class_name="", limit=None):
         scope, values = self._scope(account)
         sql = """SELECT r.*, s.name, s.building, s.room, s.department, s.class_name,
@@ -70,8 +131,11 @@ class Reports:
                  FROM registrations r
                  JOIN students s ON s.id = r.student_id WHERE r.night BETWEEN ? AND ?""" + scope
         args = [first, last, *values]
+        if building:
+            sql += " AND s.building IN (?, ?)"
+            args.extend((building, _BUILDING_ALIASES.get(building, building)))
         for field, value in (("r.method", method), ("s.department", department),
-                             ("s.building", building), ("s.class_name", class_name), ("r.kind", kind)):
+                             ("s.class_name", class_name), ("r.kind", kind)):
             if value:
                 sql += f" AND {field} = ?"
                 args.append(value)
@@ -91,6 +155,29 @@ class Reports:
         sql += " ORDER BY e.id DESC LIMIT 100"
         with self.db.connection() as db:
             return db.execute(sql, [first, last, *values]).fetchall()
+
+    def recognition_results(self, account, first, last):
+        scope, args = self._scope(account, nullable=True)
+        with self.db.connection() as db:
+            return db.execute(
+                """WITH ranked AS (
+                       SELECT e.id, e.at, e.kind, e.detail, s.name,
+                              ROW_NUMBER() OVER (
+                                  PARTITION BY e.student_id, CASE WHEN e.student_id IS NULL THEN e.id END
+                                  ORDER BY e.at DESC, e.id DESC
+                              ) AS row_number
+                       FROM events e LEFT JOIN students s ON s.id = e.student_id
+                       WHERE e.night BETWEEN ? AND ? AND (
+                           e.kind = 'auth_denied' OR (e.kind = 'auth_ok' AND EXISTS (
+                               SELECT 1 FROM commands c WHERE c.auth_event_id = e.id
+                                   AND c.status IN ('completed', 'covered')
+                           ))
+                       )""" + scope + """
+                   )
+                   SELECT at, kind, detail, name FROM ranked
+                   WHERE row_number = 1 ORDER BY at DESC, id DESC LIMIT 100""",
+                (first, last, *args),
+            ).fetchall()
 
     def summary(self, account, anchor):
         day = date.fromisoformat(anchor)
