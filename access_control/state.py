@@ -22,6 +22,7 @@ class State:
         self._message = ("等待识别", "neutral", 0)
         self._beams = None
         self._last_card = ("", 0)
+        self._greeting = ("", 0)
 
     def device(self, name, status, detail=""):
         with self._lock:
@@ -46,6 +47,16 @@ class State:
     def notice(self, text, level="info", seconds=5):
         with self._lock:
             self._message = (text, level, time.monotonic() + seconds)
+
+    def greet(self, name, seconds=5):
+        with self._lock:
+            self._greeting = (name, time.monotonic() + seconds)
+
+    def greeting(self):
+        """Kept out of snapshot(): a name is only shown on the board's own screen."""
+        with self._lock:
+            name, deadline = self._greeting
+            return name if deadline > time.monotonic() else ""
 
     def card_read(self, card):
         with self._lock:

@@ -1,0 +1,59 @@
+from __future__ import annotations
+
+import io
+import logging
+import math
+import struct
+import subprocess
+import wave
+from pathlib import Path
+
+LOG = logging.getLogger(__name__)
+MATCH_FAILED = Path(__file__).with_name("match_failed.wav")
+
+
+def tone(seconds=0.15, hertz=1800, rate=16000):
+    data = io.BytesIO()
+    with wave.open(data, "wb") as sound:
+        sound.setnchannels(1)
+        sound.setsampwidth(2)
+        sound.setframerate(rate)
+        sound.writeframes(b"".join(
+            struct.pack("<h", int(20000 * math.sin(2 * math.pi * hertz * i / rate)))
+            for i in range(int(seconds * rate))
+        ))
+    return data.getvalue()
+
+
+class Beeper:
+    """Result sounds on the board's speaker: a beep, or the spoken failure prompt."""
+
+    def __init__(self, settings):
+        self.enabled = settings.get("enabled", False)
+        self.command = settings.get("command", "aplay")
+        self.sound = tone()
+        self.process = None
+
+    def beep(self):
+        self._play(self.sound)
+
+    def fail(self):
+        self._play(MATCH_FAILED.read_bytes())
+
+    def _play(self, sound):
+        if not self.enabled:
+            return
+        try:
+            # A newer result replaces a sound that is still playing.
+            if self.process is not None and self.process.poll() is None:
+                self.process.kill()
+                self.process.wait()
+            self.process = subprocess.Popen(
+                [self.command, "-q"], stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            # Both clips are under 64 KiB, so this fits in the pipe buffer.
+            self.process.stdin.write(sound)
+            self.process.stdin.close()
+        except OSError as exc:
+            LOG.warning("提示音播放失败：%s", exc)

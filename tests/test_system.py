@@ -150,13 +150,31 @@ class SystemTests(unittest.TestCase):
         self.assertIsNone(self.service.claim(Door("unknown"), can_move=True))
         self.assertEqual(self.rows("commands")[0]["status"], "rejected")
 
+    def test_greeting_beep_and_local_only_name(self):
+        self.runtime.beeper.beep = Mock()
+        self.runtime.beeper.fail = Mock()
+        self.runtime.state.device("servo", "online")
+        client = create_app(self.runtime, "test-key").test_client()
+
+        def door(address):
+            return client.get("/api/door", environ_base={"REMOTE_ADDR": address}).get_json()
+
+        self.runtime.identify("rfid", "00123456")
+        self.assertEqual(door("127.0.0.1")["message"], "演X，你好！")
+        self.assertNotIn("演示甲", door("192.168.31.20")["message"])
+        self.runtime.identify("rfid", "00000000")
+        self.assertEqual(door("127.0.0.1")["message"], "匹配失败，请重试！")
+        self.runtime.beeper.beep.assert_called_once()
+        self.runtime.beeper.fail.assert_called_once()
+
     def test_dashboard_login_csrf_and_scope(self):
         self.service.identify("rfid", "00123456")
         self.runtime.people.set_staff("staff", "staff-pass-long", "counselor", "其他学院")
         app = create_app(self.runtime, "test-key")
         client = app.test_client()
         self.assertEqual(client.get("/admin").status_code, 302)
-        self.assertNotIn("演示甲", client.get("/api/door").get_data(as_text=True))
+        self.assertNotIn("演示甲", client.get(
+            "/api/door", environ_base={"REMOTE_ADDR": "192.168.31.20"}).get_data(as_text=True))
         data = {"username": "staff", "password": "staff-pass-long"}
         self.assertEqual(client.post("/login", data=data).status_code, 400)
         page = client.get("/login").get_data(as_text=True)

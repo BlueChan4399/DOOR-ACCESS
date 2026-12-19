@@ -29,6 +29,12 @@ DOOR = {"open": "门已打开", "closed": "门已关好", "unknown": "门状态�
 ROLE = {"admin": "管理员", "manager": "宿管", "counselor": "辅导员"}
 
 
+def masked_name(name):
+    """Surname followed by X, so the door screen never shows the full name."""
+    compound = ("欧阳", "上官", "司马", "诸葛", "东方", "皇甫", "令狐", "慕容")
+    return (name[:2] if name.startswith(compound) else name[:1]) + "X"
+
+
 class LoginAttempts:
     def __init__(self):
         self.entries = {}
@@ -194,7 +200,12 @@ def create_app(runtime, secret):
     @app.get("/api/door")
     def kiosk_state():
         status = runtime.state.snapshot()
-        return {"door": status["door"], "door_label": DOOR[status["door"]], "message": status["message"],
+        message = status["message"]
+        name = runtime.state.greeting()
+        if name and status["level"] == "ok" and request.remote_addr in ("127.0.0.1", "::1"):
+            message = f"{masked_name(name)}，你好！"
+        door_label = "" if status["door"] == "disabled" else DOOR[status["door"]]
+        return {"door": status["door"], "door_label": door_label, "message": message,
                 "level": status["level"], "late": bool(service.nights.current(service.clock())),
                 "time": local_stamp(service.clock()).strftime("%H:%M:%S")}
 
