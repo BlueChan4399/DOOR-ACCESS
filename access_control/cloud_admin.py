@@ -112,7 +112,7 @@ class CloudRuntime:
             if not mode or mode[0] != "board":
                 raise ValueError("云端同步数据库须使用既有邮件数据库。")
             # Refuse a hardware database even if accidentally configured as the data directory.
-            for table in ("face_samples", "commands", "events", "cycles"):
+            for table in ("face_samples",):
                 if db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
                     raise ValueError("云端管理模式禁止连接门禁业务数据库。")
             if db.execute("SELECT 1 FROM students WHERE card IS NOT NULL LIMIT 1").fetchone():
@@ -122,6 +122,9 @@ class CloudRuntime:
         self.reports = Reports(self.service)
         self.people = People(SimpleNamespace(db=auth_database(config)))
         self.notifications = None
+        with self.db.connection() as db:
+            marker = db.execute("SELECT value FROM metadata WHERE key='mail_sync_hardware'").fetchone()
+        self.hardware_sync_available = bool(marker and marker[0] == "1")
 
     def sync_status(self):
         with self.db.connection() as db:
