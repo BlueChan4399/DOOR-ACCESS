@@ -1,3 +1,4 @@
+from calendar import monthrange
 from datetime import date, timedelta
 
 from .database import student_in_scope
@@ -117,7 +118,7 @@ class Reports:
             ).fetchall()
         return [row["department"] for row in rows]
 
-    def registrations(self, account, first, last, method="", department="", building="", kind="", class_name="", limit=None):
+    def registrations(self, account, first, last, method="", department="", building="", kind="", class_name="", limit=None, name="", student_id=""):
         scope, values = self._scope(account)
         sql = """SELECT r.*, s.name, s.building, s.room, s.department, s.class_name,
                         (SELECT COUNT(DISTINCT r2.night) FROM registrations r2
@@ -138,6 +139,10 @@ class Reports:
                              ("s.class_name", class_name), ("r.kind", kind)):
             if value:
                 sql += f" AND {field} = ?"
+                args.append(value)
+        for field, value in (("s.name", name), ("s.id", student_id)):
+            if value:
+                sql += f" AND instr({field}, ?) > 0"
                 args.append(value)
         sql += " ORDER BY r.created_at DESC, r.id DESC"
         if limit is not None:
@@ -179,7 +184,7 @@ class Reports:
                 (first, last, *args),
             ).fetchall()
 
-    def summary(self, account, anchor):
+    def summary(self, account, anchor, include_hardware=True):
         day = date.fromisoformat(anchor)
         days = [(day - timedelta(days=offset)).isoformat() for offset in range(6, -1, -1)]
         scope, args = self._scope(account)
@@ -200,7 +205,8 @@ class Reports:
                    FROM registrations r JOIN students s ON s.id = r.student_id WHERE r.night = ?"""
                 + scope + " GROUP BY hour ORDER BY hour", (anchor, *args),
             ).fetchall()
-            anomalies = db.execute(
+            if include_hardware:
+                anomalies = db.execute(
                 """SELECT COUNT(*) AS total,
                           COALESCE(SUM(CASE WHEN e.resolved_at IS NULL THEN 1 ELSE 0 END), 0) AS pending,
                           COALESCE(SUM(CASE WHEN e.kind = 'unregistered_entry' AND e.resolved_at IS NULL
@@ -208,14 +214,14 @@ class Reports:
                    FROM events e LEFT JOIN students s ON s.id = e.student_id
                    WHERE e.night = ? AND e.anomaly = 1""" + event_scope, (anchor, *event_args),
             ).fetchone()
-            passes = db.execute(
+                passes = db.execute(
                 """SELECT COUNT(*) AS times, COUNT(DISTINCT e.student_id) AS people
                    FROM commands c JOIN events e ON e.id = c.passage_id
                    JOIN students s ON s.id = c.student_id JOIN registrations r ON r.id = c.registration_id
                    WHERE r.night = ? AND e.kind = 'entry'""" + scope,
                 (anchor, *args),
             ).fetchone()
-            opened = db.execute(
+                opened = db.execute(
                 """SELECT COUNT(*) AS n FROM commands c
                    JOIN students s ON s.id = c.student_id
                    JOIN registrations r ON r.id = c.registration_id
@@ -223,12 +229,42 @@ class Reports:
                 (anchor, *args),
             ).fetchone()
         count_by_day = {row["night"]: row["n"] for row in counts}
-        return {
+        metrics = {
             "dates": [(d, count_by_day.get(d, 0)) for d in days],
-            "registered": count_by_day.get(anchor, 0),
-            "methods": methods, "activity": activity, "anomalies": anomalies, "passes": passes,
-            "opened": opened["n"],
+            "registered": count_by_day.get(anchor, 0), "methods": methods, "activity": activity,
         }
+        if include_hardware:
+            metrics.update(anomalies=anomalies, passes=passes, opened=opened["n"])
+        else:
+            metrics["anomalies"] = {"pending": "—", "total": "数据不可用", "available": False}
+            metrics["opened"] = "数据不可用"
+        return metrics
+
+    def roster(self, account, name="", student_id="", building="", department="", class_name=""):
+        scope, values = self._scope(account)
+        sql = ("SELECT s.id, s.name, s.building, s.room, s.department, s.class_name, s.enabled, "
+               "s.card, (SELECT COUNT(*) FROM face_samples f WHERE f.student_id = s.id) AS samples "
+               "FROM students s WHERE 1=1" + scope)
+        for field, value in (("name", name), ("id", student_id), ("building", building),
+                             ("department", department), ("class_name", class_name)):
+            if value:
+                sql += f" AND instr(s.{field}, ?) > 0"
+                values.append(value)
+        with self.db.connection() as db:
+            return db.execute(sql + " ORDER BY s.id", values).fetchall()
+
+    def periods(self, account, anchor, weekly_threshold, monthly_threshold):
+        day = date.fromisoformat(anchor)
+        monday = day - timedelta(days=day.weekday())
+        ranges = [("本周", monday, monday + timedelta(days=6), weekly_threshold),
+                  ("本月", day.replace(day=1), day.replace(day=monthrange(day.year, day.month)[1]), monthly_threshold)]
+        results = []
+        for label, start, end, threshold in ranges:
+            rows = self.late_students(account, start.isoformat(), end.isoformat(), 1)
+            results.append({"label": label, "start": start.isoformat(), "end": end.isoformat(),
+                            "threshold": threshold, "total": sum(row["late_count"] for row in rows),
+                            "people": len(rows), "frequent": [row for row in rows if row["late_count"] >= threshold]})
+        return results
 
     def commands(self, account, first, last, limit=100):
         scope, args = self._scope(account)

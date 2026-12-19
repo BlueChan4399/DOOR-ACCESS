@@ -1,10 +1,15 @@
 import os
+import sys
+import unittest
+
+if sys.platform == "win32":
+    raise unittest.SkipTest("PTY and termios integration tests require Unix")
+
 import pty
 import re
 import select
 import tempfile
 import time
-import unittest
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime

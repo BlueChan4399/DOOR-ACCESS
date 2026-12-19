@@ -1,0 +1,11 @@
+[Unit]
+Description=Door data synchronization timer
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=5min
+AccuracySec=1s
+Unit=door-sync.service
+
+[Install]
+WantedBy=timers.target

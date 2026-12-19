@@ -1,0 +1,21 @@
+# Copy to config/cloud-admin.toml. The deployed mail DB remains in board mode.
+mode = "cloud_admin"
+data_dir = "../.local/mail-server"
+
+[web]
+host = "127.0.0.1"
+port = 8000
+auth_dir = "../.local/cloud-admin"
+# False only for development over the SSH tunnel. Set true for HTTPS.
+secure_cookie = false
+# Enable only behind the provided local Nginx reverse proxy.
+trust_proxy = false
+
+[policy]
+late_start = "00:00"
+late_end = "06:00"
+
+[email]
+enabled = false
+weekly_threshold = 3
+monthly_threshold = 15

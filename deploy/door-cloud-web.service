@@ -1,0 +1,20 @@
+[Unit]
+Description=Door read-only cloud administration
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wyt
+WorkingDirectory=/home/wyt/door-mail-service
+ExecStart=/home/wyt/door-mail-service/.venv/bin/python -m access_control.cloud_admin --config config/cloud-admin.toml serve
+Restart=on-failure
+RestartSec=10
+UMask=0077
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
