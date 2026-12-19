@@ -95,7 +95,7 @@ mode = "off"
 # When RC522 is wired to RK3568, set this to the Uno's USB serial path.
 uno_device = ""
 closed_us = 1500
-open_us = 1650
+open_us = 2500  # 实测 SG90：关门位 1500 μs（上电初始位），开门转约 90°；2500 为固件上限
 hold_seconds = 4.0
 settle_seconds = 0.5
 pca_bus = 1  # verified I2C1 node on the current board; mode is off until wired
