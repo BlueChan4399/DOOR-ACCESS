@@ -134,3 +134,7 @@ systemctl --user restart door-access
 - 在任一运行环境执行 `.venv/bin/python -m unittest discover -s tests -v`。验证模型输入输出使用 `.venv/bin/python -m access_control --config config/board.toml model-check`。
 
 模型来自 OpenCV Zoo，文件名、散列值和下载逻辑在 `scripts/fetch-models.py`，许可证在 `models/`。[OpenCV YuNet + SFace 文档](https://legacy-docs.opencv.org/4.x/d0/dd4/tutorial_dnn_face.html)
+
+## 云端独立管理后台
+
+已部署邮件同步归档见 [邮件服务部署归档](docs/邮件服务部署归档.md)。云端只读管理后台的账号初始化、SSH 隧道、HTTPS、部署和回滚见 [云端管理后台部署与验收](docs/云端管理后台部署与验收.md)。

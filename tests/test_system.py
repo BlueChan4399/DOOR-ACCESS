@@ -1,7 +1,11 @@
 import os
-import pty
+try:
+    import pty
+except ImportError:  # Windows has no Unix pseudo-terminal device.
+    pty = None
 import re
 import select
+import sys
 import tempfile
 import time
 import unittest
@@ -10,6 +14,7 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from threading import Event, Thread
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from access_control.actuator.servo import LinuxPWM, PCA9685
@@ -209,6 +214,7 @@ class InputTests(unittest.TestCase):
         observations = [tracker.sample("S101", False, 3 + i / 5) for i in range(3)]
         self.assertEqual(observations[-1], "S101")
 
+    @unittest.skipIf(pty is None, "requires a Unix pseudo-terminal")
     def test_serial_uid_is_received_with_leading_zero(self):
         master, slave = pty.openpty()
         seen = []
@@ -265,6 +271,7 @@ class Rc522Tests(unittest.TestCase):
 
 
 class UnoIntegrationTests(unittest.TestCase):
+    @unittest.skipIf(pty is None, "requires a Unix pseudo-terminal")
     def test_card_and_servo_share_one_usb_connection(self):
         master, slave = pty.openpty()
         actions = []
@@ -352,7 +359,8 @@ class ServoDriverTests(unittest.TestCase):
             self.assertEqual((channel / "enable").read_text(), "0")
 
     def test_pca9685_sets_50_hz_and_a_1500_microsecond_pulse(self):
-        with patch("smbus2.SMBus") as smbus:
+        smbus = Mock()
+        with patch.dict(sys.modules, {"smbus2": SimpleNamespace(SMBus=smbus)}):
             pwm = PCA9685({"pca_bus": 1, "pca_address": 0x40, "pca_channel": 0})
             connection = smbus.return_value
             connection.write_byte_data.assert_any_call(0x40, 0xFE, 121)

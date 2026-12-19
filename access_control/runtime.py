@@ -23,6 +23,8 @@ LOG = logging.getLogger(__name__)
 
 class Runtime:
     def __init__(self, config):
+        if config.mode == 'cloud_admin':
+            raise ValueError('云端管理模式请使用 access_control.cloud_admin 独立入口。')
         self.config = config
         self.db = Database(config.data_dir / "access.sqlite3")
         self.db.initialize(config.mode)

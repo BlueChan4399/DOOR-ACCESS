@@ -2,12 +2,16 @@
 {% block title %}晚归登记 · 宿舍门禁{% endblock %}
 {% block content %}
 <header class="page-heading">
-  <div><h1>晚归登记</h1><p>每位学生每晚保留一条记录；红色行表示该学生本周晚归达到 3 次及以上。</p></div>
-  {% if g.account.role != 'counselor' %}<a class="button" href="{{ url_for('export_csv', **filters) }}">导出 CSV</a>{% endif %}
+  <div><h1>晚归登记</h1><p>每位学生每晚保留一条记录；红色行表示该学生本周晚归达到 {{ weekly_threshold }} 次及以上。</p></div>
+  {% if cloud or g.account.role != 'counselor' %}<a class="button" href="{{ url_for('export_csv', **filters) }}">导出 CSV</a>{% endif %}
 </header>
 <section class="panel">
   <form class="filters" method="get">
     {% with first=filters.first, last=filters.last %}{% include 'dates.html' %}{% endwith %}
+    {% if cloud %}
+    <label>姓名<input name="name" value="{{ filters.name }}" maxlength="60" placeholder="全部"></label>
+    <label>学号<input name="student_id" value="{{ filters.student_id }}" maxlength="60" placeholder="全部"></label>
+    {% endif %}
     <label>楼栋<input name="building" value="{{ filters.building }}" maxlength="60" placeholder="全部"></label>
     <label>学院<input name="department" value="{{ filters.department }}" maxlength="60" placeholder="全部"></label>
     <label>班级<input name="class_name" value="{{ filters.class_name }}" maxlength="60" placeholder="全部"></label>
@@ -16,6 +20,13 @@
         <option value="{{ value }}"{% if filters.method == value %} selected{% endif %}>{{ label }}</option>
       {% endfor %}
     </select></label>
+    {% if cloud %}
+    <label>登记方式<select name="kind"><option value="">全部</option>
+      {% for value, label in kind_label.items() %}
+      <option value="{{ value }}"{% if filters.kind == value %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select></label>
+    {% endif %}
     <button class="primary">筛选</button>
   </form>
   {% if limited %}<p class="muted">当前显示最近 200 条，缩小日期范围可查看更多记录。</p>{% endif %}
@@ -23,10 +34,10 @@
     <thead><tr><th>晚归日期</th><th>学号 / 姓名</th><th>楼栋 / 宿舍</th><th>学院</th><th>班级</th><th>登记时间</th><th>来源</th></tr></thead>
     <tbody>
     {% for row in rows %}
-      <tr{% if row.week_count >= 3 %} class="frequent-row"{% endif %}>
+      <tr{% if row.week_count >= weekly_threshold %} class="frequent-row"{% endif %}>
         <td class="nowrap">{{ row.night }}</td>
         <td>{{ row.name }} <small>{{ row.student_id }}</small>
-          {% if row.week_count >= 3 %}
+          {% if row.week_count >= weekly_threshold %}
           <details class="week-details">
             <summary>本周 {{ row.week_count }} 次</summary>
             <div class="week-details-body"><strong>本周晚归日期</strong><span>{{ row.week_dates.replace(',', '、') }}</span></div>
@@ -41,7 +52,7 @@
     </tbody>
   </table></div>
 </section>
-{% if g.account.role != 'counselor' %}
+{% if not cloud and g.account.role != 'counselor' %}
 <section class="panel">
   <details>
     <summary>宿管补录</summary>

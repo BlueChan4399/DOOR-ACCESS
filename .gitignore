@@ -15,3 +15,6 @@ models/*.onnx
 models/*.part
 .DS_Store
 config/mail-server.toml
+config/cloud-admin.toml
+door-cloud-release.tar
+door-board-sync-release.tar

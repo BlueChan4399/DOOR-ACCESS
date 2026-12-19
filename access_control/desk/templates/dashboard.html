@@ -5,7 +5,7 @@
 <header class="page-heading dashboard-hero">
   <div>
     <p class="dashboard-kicker">DORM ACCESS</p>
-    <h1>门禁概览</h1>
+    <h1>{{ "云端晚归概览" if cloud else "门禁概览" }}</h1>
     <p>{{ role_label[g.account.role] }}{% if g.account.scope_label %} · {{ g.account.scope_label }}{% endif %}{% if demo %} · 本机演示{% endif %}</p>
   </div>
   <form class="filters compact dashboard-date" method="get">
@@ -15,6 +15,12 @@
 </header>
 <div class="metrics">
   <section class="panel metric"><h2>晚归登记人数</h2><strong>{{ metrics.registered }}</strong><span>{{ day }}</span></section>
+  {% if cloud %}
+  {% for period in periods %}
+  <section class="panel metric"><h2>{{ period.label }}晚归人次</h2><strong>{{ period.total }}</strong><span>{{ period.people }} 名学生</span></section>
+  {% endfor %}
+  <section class="panel metric"><h2>本月频繁晚归</h2><strong>{{ periods[1].frequent|length }}</strong><span>达到 {{ periods[1].threshold }} 次及以上</span></section>
+  {% else %}
   {% if sensors_enabled %}
   <section class="panel metric"><h2>已核销晚归通行</h2><strong>{{ metrics.passes.times }}</strong><span>{{ metrics.passes.people }} 人完成通行</span></section>
   {% else %}
@@ -25,6 +31,7 @@
   <section class="panel metric"><h2>当前门状态</h2><strong class="metric-text" id="door-position">{{ door_label[status.door] }}</strong><span id="door-message">{{ status.message }}</span></section>
   {% else %}
   <section class="panel metric"><h2>门禁状态</h2><strong class="metric-text" id="door-position">{{ door_label[status.door] }}</strong><span id="door-message">{{ status.message }}</span></section>
+  {% endif %}
   {% endif %}
 </div>
 <div class="two-column">
@@ -51,6 +58,23 @@
     </div>
   </section>
 </div>
+{% if cloud %}
+{% for period in periods %}
+<section class="panel">
+  <div class="section-heading"><h2>{{ period.label }}频繁晚归学生</h2><span>{{ period.start }} 至 {{ period.end }} · ≥ {{ period.threshold }} 次</span></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>学号 / 姓名</th><th>楼栋 / 宿舍</th><th>学院</th><th>班级</th><th>晚归次数</th></tr></thead>
+    <tbody>
+      {% for row in period.frequent %}
+      <tr class="frequent-row"><td>{{ row.name }} <small>{{ row.student_id }}</small></td>
+        <td>{{ row.building }} · {{ row.room }}</td><td>{{ row.department }}</td><td>{{ row.class_name }}</td>
+        <td>{{ row.late_count }}</td></tr>
+      {% else %}<tr><td colspan="5" class="empty">该范围暂无达到阈值的学生</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endfor %}
+{% else %}
 <section class="panel">
   <div class="section-heading"><h2>近期通行</h2><a href="{{ url_for('access_log', first=day, last=day) }}">查看流水</a></div>
   {% with rows=recent %}{% include 'commands_table.html' %}{% endwith %}
@@ -68,5 +92,6 @@
   {% endfor %}
   </dl>
 </section>
+{% endif %}
 {% endif %}
 {% endblock %}

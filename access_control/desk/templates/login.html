@@ -23,7 +23,7 @@
     </a>
     {% endfor %}
   </div>
-  <p class="identity-note">宿管使用管理员分配的账号；辅导员使用教工号；管理员负责账号和权限管理。</p>
+  <p class="identity-note">宿管使用管理员分配的账号；辅导员使用教工号；{% if cloud %}请使用独立云端账号。{% else %}管理员负责账号和权限管理。{% endif %}</p>
 </section>
 {% else %}
 <section class="panel login-panel" aria-labelledby="login-title">

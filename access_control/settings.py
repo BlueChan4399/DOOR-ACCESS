@@ -43,16 +43,16 @@ def load_config(filename) -> Config:
     with filename.open("rb") as handle:
         raw = tomli.load(handle)
     mode = raw.get("mode")
-    if mode not in ("demo", "board"):
-        raise ValueError('mode 必须是 demo 或 board')
+    if mode not in ("demo", "board", "cloud_admin"):
+        raise ValueError('mode 必须是 demo、board 或 cloud_admin')
 
     web = {
         "host": "127.0.0.1", "port": 8000,
         "secure_cookie": False, **raw.get("web", {}),
     }
-    if mode == "demo":
+    if mode in ("demo", "cloud_admin"):
         if web["host"] != "localhost" and not ipaddress.ip_address(web["host"]).is_loopback:
-            raise ValueError("演示模式仅监听本机地址")
+            raise ValueError("演示和云端管理模式仅监听本机地址")
     policy = {
         "late_start": "00:00", "late_end": "06:00", "demo_always_late": False,
         "permit_seconds": 120, "command_seconds": 15,
@@ -64,7 +64,7 @@ def load_config(filename) -> Config:
             raise ValueError(f"policy.{name} 应为 HH:MM")
     if policy["late_start"] == policy["late_end"]:
         raise ValueError("晚归起止时间须不同")
-    if mode == "board" and policy["demo_always_late"]:
+    if mode != "demo" and policy["demo_always_late"]:
         raise ValueError("实物模式只能按配置时段判定晚归")
     timings = [value for key, value in policy.items() if key.endswith("_seconds")]
     if any(value <= 0 for value in timings):
@@ -113,6 +113,14 @@ def load_config(filename) -> Config:
             raise ValueError(f"email.{key} 须为正整数")
     if email["enabled"] and (not email["smtp_host"] or not email["from_address"]):
         raise ValueError("已启用邮件提醒，须填写 email.smtp_host 和 email.from_address")
+    if mode == "cloud_admin":
+        if (email["enabled"] or camera["enabled"] or rfid["mode"] != "off"
+                or servo["mode"] != "off" or sensors or signals):
+            raise ValueError("云端管理模式禁止启用邮件或硬件。")
+        if not web.get("auth_dir"):
+            raise ValueError("云端管理模式须指定 web.auth_dir。")
+        if (filename.parent / web["auth_dir"]).resolve() == (filename.parent / raw["data_dir"]).resolve():
+            raise ValueError("云端认证目录必须独立于同步数据库目录。")
     return Config(
         filename, mode, (filename.parent / raw["data_dir"]).resolve(),
         web, policy, camera, rfid, sensors, servo, signals, email,

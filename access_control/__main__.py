@@ -208,6 +208,8 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
         config = load_config(args.config)
+        if config.mode == "cloud_admin":
+            raise ValueError("云端管理模式请使用 access_control.cloud_admin 独立入口。")
         if args.command == "serve":
             serve(config, args.seed_demo)
         elif args.command == "set-staff":

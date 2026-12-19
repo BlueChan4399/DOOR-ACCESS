@@ -116,8 +116,17 @@ class LoginAttempts:
 
 def create_app(runtime, secret):
     app = Flask(__name__)
+    cloud = runtime.config.mode == "cloud_admin"
+    if cloud and runtime.config.web.get("trust_proxy", False):
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+    cloud_reads = {"index", "dashboard", "registrations", "export_csv", "roster", "static", "login"}
+    login_roles = LOGIN_ROLES
+    if cloud:
+        login_roles = {key: dict(value) for key, value in LOGIN_ROLES.items()}
+        login_roles["admin"]["description"] = "使用独立云端账号登录，查询全部已同步的学生和晚归登记。"
     app.config.update(
-        SECRET_KEY=secret, SESSION_COOKIE_NAME="door_model_session", SESSION_COOKIE_HTTPONLY=True,
+        SECRET_KEY=secret, SESSION_COOKIE_NAME="door_cloud_session" if cloud else "door_model_session", SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=runtime.config.web["secure_cookie"],
         PERMANENT_SESSION_LIFETIME=timedelta(hours=8), SESSION_REFRESH_EACH_REQUEST=False,
         MAX_CONTENT_LENGTH=32_768,
@@ -137,6 +146,9 @@ def create_app(runtime, secret):
                     return redirect(url_for("login"))
                 if roles and g.account["role"] not in roles:
                     abort(403)
+                if cloud and request.method in ("GET", "HEAD"):
+                    with runtime.db.read_snapshot():
+                        return view(*args, **kwargs)
                 return view(*args, **kwargs)
             return wrapped
         return check
@@ -153,6 +165,13 @@ def create_app(runtime, secret):
     def load_session():
         g.account = None
         g.base_account = None
+        # Fail closed. No hardware, mutations, account-management pages or new routes
+        # are accessible in cloud mode unless explicitly added to the read allowlist.
+        if cloud and request.endpoint is not None:
+            read_allowed = request.method in ("GET", "HEAD") and request.endpoint in cloud_reads
+            auth_allowed = request.method == "POST" and request.endpoint in ("login", "logout")
+            if not (read_allowed or auth_allowed):
+                abort(403)
         username = session.get("username")
         if username:
             account = people.account(username)
@@ -181,7 +200,10 @@ def create_app(runtime, secret):
 
     @app.context_processor
     def labels():
-        return dict(csrf=csrf, demo=runtime.config.demo, sensors_enabled=sensors_enabled,
+        sync = runtime.sync_status() if cloud and g.account and request.endpoint in cloud_reads else None
+        return dict(csrf=csrf, demo=runtime.config.demo, cloud=cloud, sync=sync,
+                    weekly_threshold=runtime.config.email["weekly_threshold"] if cloud else 3,
+                    sensors_enabled=sensors_enabled,
                     method_label=METHOD, kind_label=KIND,
                     event_label=EVENT_LABELS, command_label=COMMAND, device_label=DEVICE,
                     health_label=HEALTH, door_label=DOOR, role_label=ROLE)
@@ -198,8 +220,12 @@ def create_app(runtime, secret):
                    404: "没有找到此页面。"}[error.code]
         return render_template("error.html", message=message), error.code
 
+    @app.template_filter("full_stamp")
+    def full_stamp(value):
+        return local_stamp(value).strftime("%Y-%m-%d %H:%M:%S") if value is not None else "—"
+
     def today():
-        return service.nights.report_day(service.clock())
+        return runtime.report_day() if cloud else service.nights.report_day(service.clock())
 
     def dates(raw_first, raw_last):
         try:
@@ -221,15 +247,15 @@ def create_app(runtime, secret):
         if g.account:
             return redirect(url_for("dashboard"))
         role = request.args.get("role", "")
-        if role not in LOGIN_ROLES:
+        if role not in login_roles:
             role = ""
         if request.method == "POST":
             role = request.form.get("role", "")
-            if role not in LOGIN_ROLES:
+            if role not in login_roles:
                 role = ""
             source = request.remote_addr or ""
             if not attempts.allow(source):
-                return render_template("login.html", roles=LOGIN_ROLES, role=role,
+                return render_template("login.html", roles=login_roles, role=role,
                                        error="尝试次数过多，请稍后再试。"), 429
             account = people.login(request.form.get("username", "").strip(), request.form.get("password", ""))
             if account and (not role or account["role"] == role):
@@ -240,8 +266,8 @@ def create_app(runtime, secret):
                 session["revision"] = signature(account)
                 return redirect(url_for("dashboard"))
             error = "身份与账号不匹配，请检查身份和账号。" if account else "账号或密码错误。"
-            return render_template("login.html", roles=LOGIN_ROLES, role=role, error=error), 401
-        return render_template("login.html", roles=LOGIN_ROLES, role=role)
+            return render_template("login.html", roles=login_roles, role=role, error=error), 401
+        return render_template("login.html", roles=login_roles, role=role)
 
     @app.post("/logout")
     @staff()
@@ -299,17 +325,23 @@ def create_app(runtime, secret):
     @staff()
     def dashboard():
         _, day = dates(request.args.get("day"), request.args.get("day"))
-        metrics = reports.summary(g.account, day)
+        metrics = reports.summary(g.account, day, include_hardware=not cloud)
+        if cloud:
+            periods = reports.periods(g.account, day, runtime.config.email["weekly_threshold"],
+                                      runtime.config.email["monthly_threshold"])
+            return render_template("dashboard.html", day=day, metrics=metrics, periods=periods)
         return render_template("dashboard.html", day=day, metrics=metrics, status=runtime.state.snapshot(),
                                recent=reports.commands(g.account, day, day, limit=6))
+
+    def student_filters():
+        return {key: request.args.get(key, "").strip()[:60]
+                for key in ("name", "student_id", "building", "department", "class_name")}
 
     def record_filters():
         first, last = dates(request.args.get("first"), request.args.get("last"))
         return {
             "first": first, "last": last, "method": request.args.get("method", "")[:20],
-            "department": request.args.get("department", "").strip()[:60],
-            "building": request.args.get("building", "").strip()[:60],
-            "class_name": request.args.get("class_name", "").strip()[:60],
+            **student_filters(),
             "kind": request.args.get("kind", "")[:10],
         }
 
@@ -321,7 +353,7 @@ def create_app(runtime, secret):
         return render_template("registrations.html", filters=filters, rows=rows[:200], limited=len(rows) > 200)
 
     @app.get("/admin/registrations.csv")
-    @staff("admin", "manager")
+    @staff(*(() if cloud else ("admin", "manager")))
     def export_csv():
         rows = reports.registrations(g.account, **record_filters())
         buffer = io.StringIO()
@@ -381,8 +413,11 @@ def create_app(runtime, secret):
         return redirect(url_for("anomalies"))
 
     @app.get("/admin/people")
-    @staff("admin")
+    @staff(*(() if cloud else ("admin",)))
     def roster():
+        if cloud:
+            filters = student_filters()
+            return render_template("people.html", students=reports.roster(g.account, **filters), filters=filters)
         return render_template("people.html", students=people.roster())
 
     @app.route("/admin/people/new", methods=["GET", "POST"])
