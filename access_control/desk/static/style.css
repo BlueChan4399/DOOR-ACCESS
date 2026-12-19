@@ -215,3 +215,12 @@ details .filters { margin: 12px 0 0; }
     align-self: start;
   }
 }
+
+.kiosk-center #door-message[data-level=still] { color: #d1d7da; }
+.kiosk-center #door-message:is([data-level=pose], [data-level=near], [data-level=multiple]) { color: #ffdb70; }
+.kiosk-center #door-message[data-level=checking] { color: #83c5ff; }
+.kiosk-center #door-message[data-level=success],
+.kiosk-center #door-hint[data-face=success] { color: #88f0c6; }
+.kiosk-center #door-message:is([data-level=failed], [data-level=error]),
+.kiosk-center #door-hint:is([data-face=failed], [data-face=error]) { color: #ff9999; }
+.kiosk-preview ~ #door-message { font-size: clamp(1.6rem, 4.3vw, 3.4rem); }

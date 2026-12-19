@@ -34,6 +34,13 @@ min_face_px = 75
 cosine_threshold = 0.48
 match_margin = 0.05
 steady_frames = 3
+stable_seconds = 0.8
+stable_iou = 0.76
+max_eye_tilt = 0.25
+max_nose_offset = 0.28
+sample_seconds = 0.35
+result_seconds = 2.0
+retry_seconds = 1.0
 enroll_samples = 5
 
 [rfid]
