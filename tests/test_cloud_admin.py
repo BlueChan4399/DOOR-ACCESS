@@ -169,7 +169,6 @@ class CloudAdminTests(unittest.TestCase):
                 body = response.get_data(as_text=True)
                 self.assertIn("rootadmin", body)
                 self.assertIn("dorm", body)
-                self.assertIn("board-admin", body)
                 self.assertIn("板端同步账号", body)
                 self.assertNotIn("password_hash", body)
             else:

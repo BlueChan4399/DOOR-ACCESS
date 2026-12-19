@@ -28,7 +28,9 @@ CREATE TABLE IF NOT EXISTS accounts (
     email TEXT NOT NULL DEFAULT '',
     scope_buildings TEXT NOT NULL DEFAULT '[]',
     scope_departments TEXT NOT NULL DEFAULT '[]',
-    scope_classes TEXT NOT NULL DEFAULT '[]'
+    scope_classes TEXT NOT NULL DEFAULT '[]',
+    source TEXT NOT NULL DEFAULT 'cloud',
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0, 1))
 )
 """
 
@@ -47,6 +49,17 @@ def initialize_auth(config):
     with database.connection() as db:
         db.execute("PRAGMA journal_mode = WAL")
         db.execute(AUTH_SCHEMA)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(accounts)")}
+        if "source" not in columns:
+            db.execute("ALTER TABLE accounts ADD COLUMN source TEXT NOT NULL DEFAULT 'cloud'")
+        if "enabled" not in columns:
+            db.execute("ALTER TABLE accounts ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS auth_sync_metadata (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+        """)
     key = directory / "session-key"
     try:
         with os.fdopen(os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
@@ -79,8 +92,8 @@ def create_account(database, username, password, role, buildings=(), departments
         with database.connection(write=True) as db:
             db.execute("""
                 INSERT INTO accounts(username, password_hash, role,
-                    scope_buildings, scope_departments, scope_classes)
-                VALUES (?, ?, ?, ?, ?, ?)
+                    scope_buildings, scope_departments, scope_classes, source, enabled)
+                VALUES (?, ?, ?, ?, ?, ?, 'cloud', 1)
             """, (username, hashed, role, *(json.dumps(x, ensure_ascii=False) for x in scopes)))
     except sqlite3.IntegrityError as exc:
         raise UserError("账号已存在，请使用 reset-password 或重新选择账号。") from exc
@@ -102,6 +115,20 @@ def delete_account(database, username):
             raise UserError("该云端账号不存在。")
 
 
+def set_auth_sync_disabled(database, disabled):
+    with database.connection(write=True) as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS auth_sync_metadata (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            INSERT INTO auth_sync_metadata(key, value) VALUES ('auth_sync_disabled', ?)
+            ON CONFLICT(key) DO UPDATE SET value=excluded.value
+        """, ("1" if disabled else "0",))
+
+
 class CloudRuntime:
     def __init__(self, config, clock=time.time):
         auth_directory(config)
@@ -120,7 +147,7 @@ class CloudRuntime:
         self.service = SimpleNamespace(db=self.db, policy=config.policy,
                                        nights=NightWindow(config.policy), clock=clock)
         self.reports = Reports(self.service)
-        self.people = People(SimpleNamespace(db=auth_database(config)))
+        self.people = People(SimpleNamespace(db=auth_database(config), clock=clock))
         self.notifications = None
 
     @property
@@ -130,16 +157,6 @@ class CloudRuntime:
                 "SELECT value FROM metadata WHERE key='mail_sync_hardware'"
             ).fetchone()
         return bool(marker and marker[0] == "1")
-
-    def board_accounts(self):
-        with self.db.connection() as db:
-            rows = db.execute(
-                """SELECT username, password_hash, role, scope, email,
-                          scope_buildings, scope_departments, scope_classes
-                   FROM accounts ORDER BY CASE role WHEN 'admin' THEN 0
-                          WHEN 'manager' THEN 1 ELSE 2 END, username"""
-            ).fetchall()
-        return [People._account_view(row) for row in rows]
 
     def sync_status(self):
         with self.db.connection() as db:
@@ -214,6 +231,8 @@ def main():
     reset.add_argument("username")
     remove = commands.add_parser("delete-account")
     remove.add_argument("username")
+    commands.add_parser("disable-auth-sync", help="紧急停用板端认证同步")
+    commands.add_parser("enable-auth-sync", help="恢复板端认证同步")
     args = parser.parse_args()
     os.umask(0o077)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -226,7 +245,11 @@ def main():
             serve(config)
         else:
             database = auth_database(config, read_only=False)
-            if args.command == "create-account":
+            if args.command == "disable-auth-sync":
+                set_auth_sync_disabled(database, True)
+            elif args.command == "enable-auth-sync":
+                set_auth_sync_disabled(database, False)
+            elif args.command == "create-account":
                 create_account(database, args.username, prompt_password(), args.role,
                                args.building, args.department, getattr(args, "class"))
             elif args.command == "reset-password":

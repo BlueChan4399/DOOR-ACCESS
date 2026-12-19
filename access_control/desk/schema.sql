@@ -22,7 +22,9 @@ CREATE TABLE IF NOT EXISTS accounts (
     email TEXT NOT NULL DEFAULT '',
     scope_buildings TEXT NOT NULL DEFAULT '[]',
     scope_departments TEXT NOT NULL DEFAULT '[]',
-    scope_classes TEXT NOT NULL DEFAULT '[]'
+    scope_classes TEXT NOT NULL DEFAULT '[]',
+    source TEXT NOT NULL DEFAULT 'board',
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0, 1))
 );
 
 CREATE TABLE IF NOT EXISTS face_samples (
