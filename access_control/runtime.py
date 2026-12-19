@@ -30,8 +30,9 @@ class Runtime:
         self.people = People(self.service)
         self.reports = Reports(self.service)
         self.rig = ModelRig() if config.demo else None
+        self.beeper = Beeper(config.signals.get("beep", {}))
         self.face = FaceCamera(config.camera, config.path(config.camera.get("models_dir", "../models")),
-                               self.people, self.state, self.identify)
+                               self.people, self.state, self.identify, self.beeper.fail)
         self.reader = CardReader(config.rfid, self.state, self.identify)
         self.bridge = None
         if config.uno_serial:
@@ -43,7 +44,6 @@ class Runtime:
         self.beams = BeamWatch(config.sensors, self.state, self.service)
         self.actuator = Controller(config.servo, self.state, self.service, self.rig, self.bridge)
         self.signals = Signals(config.signals, self.state, self.service)
-        self.beeper = Beeper(config.signals.get("beep", {}))
         self.stopped = Event()
         self.bridge_stopped = Event()
         self.threads = []

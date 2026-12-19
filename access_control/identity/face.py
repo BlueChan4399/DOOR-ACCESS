@@ -5,6 +5,15 @@ import time
 from dataclasses import dataclass, field
 from threading import Lock
 
+from .tracking import Tracking
+
+# OpenCV 的颜色顺序为 BGR。
+COLORS = {
+    "still": (185, 185, 185), "checking": (255, 150, 60),
+    "success": (105, 230, 60), "failed": (75, 75, 250),
+    "pose": (45, 210, 255), "near": (45, 210, 255), "multiple": (45, 210, 255),
+}
+
 LOG = logging.getLogger(__name__)
 
 YUNET = "face_detection_yunet_2023mar.onnx"
@@ -30,13 +39,18 @@ class FaceEngine:
         self.ids = []
         self.gallery = np.empty((0, 128), dtype=np.float32)
 
-    def feature(self, frame):
+    def detect(self, frame):
         size = (frame.shape[1], frame.shape[0])
         if size != self.size:
             self.detector.setInputSize(size)
             self.size = size
         _, faces = self.detector.detect(frame)
-        if faces is None or not len(faces):
+        return [] if faces is None else faces
+
+    def feature(self, frame, faces=None):
+        if faces is None:
+            faces = self.detect(frame)
+        if not len(faces):
             return None, "no_face"
         if len(faces) != 1:
             return None, "multiple"
@@ -124,15 +138,20 @@ class Enrollment:
 
 
 class FaceCamera:
-    def __init__(self, settings, models_dir, people, state, on_identity):
+    def __init__(self, settings, models_dir, people, state, on_identity, on_miss=None):
         self.settings = settings
         self.models_dir = models_dir
         self.people = people
         self.state = state
         self.on_identity = on_identity
+        self.on_miss = on_miss
+        self.miss_announced = False
         self.lock = Lock()
         self.job = None
         self.online = False
+        self.feedback = "starting"
+        self.tracking = Tracking(settings)
+        self.matcher = StableMatch(settings.get("steady_frames", 3))
         self._preview = None
         self._preview_at = 0.0
 
@@ -148,6 +167,8 @@ class FaceCamera:
                 raise ValueError("摄像头或模型离线，无法录入。")
             if self.job and self.job.status == "collecting":
                 raise ValueError("正在为另一位学生采集，请先完成或取消。")
+            self.matcher.suppress_until_clear()
+            self.tracking.hold_until = 0
             self.job = Enrollment(student, actor, self.settings.get("enroll_samples", 5), time.monotonic() + 30)
             self.state.notice("正在录入人脸，请稍微转动头部。", seconds=30)
 
@@ -215,6 +236,7 @@ class FaceCamera:
                     self.online = False
                     if self.job and self.job.status == "collecting":
                         self._finish_enrollment("error", "摄像头掉线，采集停止。")
+                self.feedback = "error"
                 self.state.device("camera", "error", "检查 RGB 视频设备、权限和 ONNX 模型")
                 stop.wait(3)
 
@@ -230,56 +252,112 @@ class FaceCamera:
             capture.set(cv.CAP_PROP_FRAME_HEIGHT, engine.size[1])
             capture.set(cv.CAP_PROP_FPS, self.settings.get("fps", 30))
             capture.set(cv.CAP_PROP_BUFFERSIZE, 1)
-            tracker = StableMatch(self.settings.get("steady_frames", 3))
+            self.tracking = Tracking(self.settings)
+            self.matcher.sample(None, False, time.monotonic())
             infer_period = 1 / self.settings.get("infer_fps", 5)
             preview_enabled = self.settings.get("preview_enabled", False)
-            preview_at = infer_at = gallery_at = notice_at = 0
+            infer_at = 0
             while not stop.is_set():
                 ok, frame = capture.read()
                 if not ok:
                     raise OSError("UVC 没有返回视频帧")
                 now = time.monotonic()
-                if preview_enabled and now >= preview_at:
-                    preview_at = now + 0.25
-                    try:
-                        height, width = frame.shape[:2]
-                        image = frame
-                        if width > 320:
-                            image = cv.resize(frame, (320, max(1, height * 320 // width)),
-                                              interpolation=cv.INTER_AREA)
-                        encoded, jpeg = cv.imencode(".jpg", image, [cv.IMWRITE_JPEG_QUALITY, 75])
-                        if encoded:
-                            with self.lock:
-                                self._preview = jpeg.tobytes()
-                                self._preview_at = now
-                    except cv.error:
-                        LOG.warning("摄像头预览编码失败，本次连接继续进行人脸识别", exc_info=True)
-                        preview_enabled = False
                 if now < infer_at:
                     continue
                 infer_at = now + infer_period
-                if now >= gallery_at:
-                    engine.load_gallery(self.people.face_vectors())
-                    gallery_at = now + 1.0
-                feature, quality = engine.feature(frame)
+                faces = engine.detect(frame)
                 with self.lock:
                     if not self.online:
                         self.online = True
                         self.state.device("camera", "online")
-                    if self.job and self.job.status == "collecting":
-                        tracker.suppress_until_clear()
-                        self._add_sample(feature, quality, now)
-                        continue
-                    candidate = engine.match(feature) if feature is not None else None
-                    identity = tracker.sample(candidate[0] if candidate else None, quality == "no_face", now)
-                    if identity:
-                        self.on_identity("face", candidate)
-                    elif quality == "multiple" and now >= notice_at and not tracker.suppressed:
-                        self.state.notice("请一次只让一人进入镜头。", "warn")
-                        notice_at = now + 5
+                    self.feedback = self._observe(frame, faces, now)
+                if preview_enabled:
+                    try:
+                        self._render_preview(frame, now)
+                    except cv.error:
+                        LOG.warning("预览编码失败，继续识别", exc_info=True)
+                        preview_enabled = False
         finally:
             capture.release()
             with self.lock:
                 self.online = False
                 self._preview = None
                 self._preview_at = 0.0
+
+    def _observe(self, frame, faces, now):
+        track = self.tracking
+        stage = track.update(faces, now)
+        matcher = self.matcher
+        if self.job and self.job.status == "collecting":
+            matcher.suppress_until_clear()
+            track.anchor = None
+            if now - self.job.last_at >= 0.6 or now >= self.job.deadline:
+                self._add_sample(*self.engine.feature(frame, faces), now)
+            return "enroll"
+
+        if stage != "checking":
+            matcher.sample(None, stage == "empty", now)
+        if stage == "empty" and matcher.clear_frames >= max(3, matcher.required):
+            self.miss_announced = False
+        if stage == "multiple":
+            track.hold_until = 0
+            return stage
+        if now < track.hold_until:
+            return track.result
+        if stage == "empty":
+            return stage
+        if matcher.suppressed:
+            return "leave"
+        if now < track.retry_at:
+            track.anchor = None
+            return "retry"
+        if stage != "checking":
+            return stage
+        if self.feedback != "checking" or now < track.next_sample:
+            return "checking"
+
+        track.next_sample = now + self.settings.get("sample_seconds", 0.35)
+        feature, quality = self.engine.feature(frame, faces)
+        if quality != "ok":
+            raise ValueError("人脸特征提取异常")
+        self.engine.load_gallery(self.people.face_vectors())
+        candidate = self.engine.match(feature)
+        if candidate is None:
+            matcher.sample(None, False, now)
+            track.finish("failed", now)
+            if self.on_miss and not self.miss_announced:
+                self.miss_announced = True
+                try:
+                    self.on_miss()
+                except OSError:
+                    LOG.warning("未能播放人脸失败提示音", exc_info=True)
+            return "failed"
+        if not matcher.sample(candidate[0], False, now):
+            return "checking"
+        outcome = self.on_identity("face", candidate)
+        if outcome == "queued":
+            matcher.suppress_until_clear()
+            track.finish("success", now)
+        elif outcome == "recent":
+            matcher.suppress_until_clear()
+            return "leave"
+        else:
+            matcher.last_matched = None
+            track.finish("failed", now)
+        return track.result
+
+    def _render_preview(self, frame, now):
+        cv = self.engine.cv
+        height, width = frame.shape[:2]
+        scale = min(1, 320 / width)
+        image = cv.resize(frame, (round(width * scale), max(1, round(height * scale))),
+                          interpolation=cv.INTER_AREA)
+        color = COLORS.get(self.feedback, COLORS["still"])
+        for x, y, w, h in self.tracking.boxes:
+            cv.rectangle(image, (round(x * scale), round(y * scale)),
+                         (round((x+w) * scale), round((y+h) * scale)), color, 2)
+        encoded, jpeg = cv.imencode(".jpg", image, [cv.IMWRITE_JPEG_QUALITY, 75])
+        if encoded:
+            with self.lock:
+                self._preview = jpeg.tobytes()
+                self._preview_at = now

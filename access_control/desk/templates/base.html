@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}宿舍门禁{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-  <script defer src="{{ url_for('static', filename='app.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='door-feedback-2') }}">
+  <script defer src="{{ url_for('static', filename='app.js', v='door-feedback-2') }}"></script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
 {% block layout %}

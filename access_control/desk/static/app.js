@@ -30,13 +30,17 @@ if (display) {
     setText("door-position", state.door_label);
     setText("door-message", state.message);
     document.getElementById("door-message").dataset.level = state.level;
+    setText("door-hint", state.hint);
+    const hint = document.getElementById("door-hint");
+    if (hint) hint.dataset.face = state.face || "";
     setText("clock", state.time);
     setText("time-mode", state.late ? "晚归时段 · 自动登记" : "常规通行");
   }, () => {
+    setText("door-hint", "");
     setText("door-position", "状态暂不可用");
     setText("door-message", "连接中断，请稍候");
     document.getElementById("door-message").dataset.level = "warn";
-  }, 450);
+  }, display.querySelector("[data-preview-url]") ? 200 : 450);
 }
 
 const preview = document.querySelector("[data-preview-url]");
@@ -47,7 +51,7 @@ if (preview) {
   preview.addEventListener("load", () => {
     preview.hidden = false;
     setText("preview-status", "");
-    window.setTimeout(refresh, 250);
+    window.setTimeout(refresh, 200);
   });
   preview.addEventListener("error", () => {
     preview.hidden = true;
