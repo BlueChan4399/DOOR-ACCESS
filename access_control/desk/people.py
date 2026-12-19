@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 
@@ -31,9 +32,32 @@ class People:
 
     def account(self, username):
         with self.db.connection() as db:
-            return db.execute(
+            row = db.execute(
                 "SELECT * FROM accounts WHERE username = ?", (username,),
             ).fetchone()
+        return self._account_view(row) if row is not None else None
+
+    @staticmethod
+    def _account_view(row):
+        account = dict(row)
+        for key in ("buildings", "departments", "classes"):
+            try:
+                value = json.loads(account.pop("scope_" + key) or "[]")
+            except (TypeError, ValueError):
+                value = []
+            account[key] = [item for item in value if isinstance(item, str) and item.strip()]
+        if account["role"] == "admin":
+            account["scope_label"] = ""
+        else:
+            parts = []
+            if account["buildings"]:
+                parts.append("、".join(account["buildings"]))
+            if account["departments"]:
+                parts.append("、".join(account["departments"]))
+            if account["classes"]:
+                parts.append("、".join(account["classes"]))
+            account["scope_label"] = " · ".join(parts)
+        return account
 
     def login(self, username, password):
         if len(username) > 32 or len(password) > 128:
@@ -42,21 +66,112 @@ class People:
         hashed = account["password_hash"] if account else DUMMY_HASH
         return account if check_password_hash(hashed, password) else None
 
+    def accounts(self):
+        with self.db.connection() as db:
+            rows = db.execute(
+                """SELECT * FROM accounts
+                   ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END, username"""
+            ).fetchall()
+        return [self._account_view(row) for row in rows]
+
+    def departments(self):
+        with self.db.connection() as db:
+            return [row["department"] for row in db.execute(
+                "SELECT DISTINCT department FROM students WHERE department <> '' ORDER BY department"
+            )]
+
     def set_staff(self, username, password, role, scope=""):
         username = username_for(username)
         scope = scope.strip()
         if role not in ("admin", "manager", "counselor"):
             raise UserError("未知的管理角色。")
         if role != "admin" and not 1 <= len(scope) <= 60:
-            raise UserError("宿管须指定楼栋，辅导员须指定学院。")
-        hashed = password_hash(password)
-        with self.db.connection(write=True) as db:
-            db.execute(
-                """INSERT INTO accounts(username, password_hash, role, scope) VALUES (?, ?, ?, ?)
-                   ON CONFLICT(username) DO UPDATE
-                   SET password_hash = excluded.password_hash, role = excluded.role, scope = excluded.scope""",
-                (username, hashed, role, scope if role != "admin" else ""),
-            )
+            raise UserError("宿管须指定楼栋，辅导员须指定班级或学院。")
+        buildings, account_departments, classes = [], [], []
+        if role == "manager":
+            buildings = [scope]
+        elif role == "counselor":
+            if scope in self.departments():
+                account_departments = [scope]
+            else:
+                classes = [scope]
+        existing = self.account(username)
+        return self.save_account(
+            username, role, password, existing["email"] if existing else "",
+            buildings, account_departments, classes, create=existing is None,
+        )
+
+    @staticmethod
+    def _clean_scope(values):
+        result = []
+        for value in values or []:
+            value = str(value).strip()
+            if not value:
+                continue
+            if len(value) > 60:
+                raise UserError("权限范围每项最长 60 字。")
+            if value not in result:
+                result.append(value)
+        if len(result) > 50:
+            raise UserError("权限范围最多 50 项。")
+        return result
+
+    def save_account(self, username, role, password, email="", buildings=None,
+                     departments=None, classes=None, create=False):
+        username = username_for(username)
+        if role not in ("admin", "manager", "counselor"):
+            raise UserError("未知的管理角色。")
+        email = (email or "").strip()
+        if email and (len(email) > 120 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)):
+            raise UserError("请填写有效的邮箱地址。")
+        buildings = self._clean_scope(buildings)
+        departments = self._clean_scope(departments)
+        classes = self._clean_scope(classes)
+        if role == "admin":
+            buildings, departments, classes = [], [], []
+        elif role == "manager" and not buildings:
+            raise UserError("宿管账号至少设置一个可查看楼栋。")
+        elif role == "counselor" and not departments and not classes:
+            raise UserError("辅导员账号至少设置一个可查看学院或班级。")
+        existing = self.account(username)
+        if create and existing is not None:
+            raise UserError("这个账号已存在。")
+        if not create and existing is None:
+            raise UserError("这个账号已不存在。")
+        if create and not password:
+            raise UserError("新账号须设置密码。")
+        if create:
+            hashed = password_hash(password)
+        elif password:
+            hashed = password_hash(password)
+        else:
+            hashed = existing["password_hash"]
+        legacy_scope = (buildings or departments or classes or [""])[0]
+        try:
+            with self.db.connection(write=True) as db:
+                values = (
+                    role, legacy_scope, email,
+                    json.dumps(buildings, ensure_ascii=False),
+                    json.dumps(departments, ensure_ascii=False),
+                    json.dumps(classes, ensure_ascii=False),
+                )
+                if create:
+                    db.execute(
+                        """INSERT INTO accounts(username, password_hash, role, scope, email,
+                                                scope_buildings, scope_departments, scope_classes)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (username, hashed, *values),
+                    )
+                else:
+                    db.execute(
+                        """UPDATE accounts SET password_hash = ?, role = ?, scope = ?, email = ?,
+                                               scope_buildings = ?, scope_departments = ?, scope_classes = ?
+                           WHERE username = ?""",
+                        (hashed, *values, username),
+                    )
+                self.service.event(db, self.service.clock(), "roster_change", detail=f"账号 {username} 权限更新")
+        except sqlite3.IntegrityError as exc:
+            raise UserError("该账号已被使用。") from exc
         return username
 
     def get_student(self, student_id):
@@ -70,11 +185,26 @@ class People:
                    FROM students s ORDER BY s.id""",
             ).fetchall()
 
+    def buildings(self):
+        with self.db.connection() as db:
+            return [row["building"] for row in db.execute(
+                "SELECT DISTINCT building FROM students WHERE building <> '' ORDER BY building"
+            )]
+
+    def classes(self):
+        with self.db.connection() as db:
+            return [row["class_name"] for row in db.execute(
+                "SELECT DISTINCT class_name FROM students WHERE class_name <> '' ORDER BY class_name"
+            )]
+
     def save_student(self, student_id, form, actor, create=False):
         student_id = username_for(student_id)
         fields = [form.get(key, "").strip() for key in ("name", "building", "room", "department")]
         if any(not 1 <= len(value) <= 60 for value in fields):
             raise UserError("请填写姓名、楼栋、宿舍与学院，每项最长 60 字。")
+        class_name = form.get("class_name", "").strip()
+        if len(class_name) > 60:
+            raise UserError("班级最长 60 字。")
         raw_card = form.get("card", "").strip()
         card = normalize_card(raw_card) if raw_card else None
         if raw_card and not card:
@@ -83,14 +213,15 @@ class People:
             with self.db.connection(write=True) as db:
                 if create:
                     db.execute(
-                        """INSERT INTO students(id, name, building, room, department, card)
-                           VALUES (?, ?, ?, ?, ?, ?)""",
-                        (student_id, *fields, card),
+                        """INSERT INTO students(id, name, building, room, department, class_name, card)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        (student_id, *fields, class_name, card),
                     )
                 else:
                     updated = db.execute(
-                        "UPDATE students SET name = ?, building = ?, room = ?, department = ?, card = ? WHERE id = ?",
-                        (*fields, card, student_id),
+                        """UPDATE students SET name = ?, building = ?, room = ?, department = ?,
+                                              class_name = ?, card = ? WHERE id = ?""",
+                        (*fields, class_name, card, student_id),
                     ).rowcount
                     if not updated:
                         raise UserError("这个学生账号已不存在。")

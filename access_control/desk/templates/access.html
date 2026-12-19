@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}通行流水 · 宿舍门禁{% endblock %}
 {% block content %}
-<header class="page-heading"><div><h1>通行流水</h1><p>分别查看识别、舵机动作、开门确认和通行核销。</p></div></header>
+<header class="page-heading"><div><h1>通行流水</h1><p>{% if sensors_enabled %}分别查看识别、舵机动作、开门确认和通行核销。{% else %}查看识别、舵机动作和开门结果。{% endif %}</p></div></header>
 <section class="panel">
   <form class="filters" method="get">
     {% include 'dates.html' %}

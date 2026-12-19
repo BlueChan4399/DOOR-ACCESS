@@ -1,18 +1,31 @@
 {% extends 'base.html' %}
 {% block title %}概览 · 宿舍门禁{% endblock %}
+{% block body_class %}dashboard-page{% endblock %}
 {% block content %}
-<header class="page-heading">
-  <div><h1>门禁概览</h1><p>{{ role_label[g.account.role] }}{% if g.account.scope %} · {{ g.account.scope }}{% endif %}{% if demo %} · 本机演示{% endif %}</p></div>
-  <form class="filters compact" method="get">
+<header class="page-heading dashboard-hero">
+  <div>
+    <p class="dashboard-kicker">DORM ACCESS</p>
+    <h1>门禁概览</h1>
+    <p>{{ role_label[g.account.role] }}{% if g.account.scope_label %} · {{ g.account.scope_label }}{% endif %}{% if demo %} · 本机演示{% endif %}</p>
+  </div>
+  <form class="filters compact dashboard-date" method="get">
     <label>统计日期<input type="date" name="day" value="{{ day }}" required></label>
     <button>查看</button>
   </form>
 </header>
 <div class="metrics">
   <section class="panel metric"><h2>晚归登记人数</h2><strong>{{ metrics.registered }}</strong><span>{{ day }}</span></section>
+  {% if sensors_enabled %}
   <section class="panel metric"><h2>已核销晚归通行</h2><strong>{{ metrics.passes.times }}</strong><span>{{ metrics.passes.people }} 人完成通行</span></section>
-  <section class="panel metric"><h2>待处理异常</h2><strong>{{ metrics.anomalies.pending }}</strong><span>{{ metrics.anomalies.unmatched }} 次无名额进入</span></section>
+  {% else %}
+  <section class="panel metric"><h2>已完成开门</h2><strong>{{ metrics.opened }}</strong><span>晚归登记后完成舵机开门</span></section>
+  {% endif %}
+  <section class="panel metric"><h2>待处理异常</h2><strong>{{ metrics.anomalies.pending }}</strong><span>共 {{ metrics.anomalies.total }} 条异常记录</span></section>
+  {% if sensors_enabled %}
   <section class="panel metric"><h2>当前门状态</h2><strong class="metric-text" id="door-position">{{ door_label[status.door] }}</strong><span id="door-message">{{ status.message }}</span></section>
+  {% else %}
+  <section class="panel metric"><h2>门禁状态</h2><strong class="metric-text" id="door-position">{{ door_label[status.door] }}</strong><span id="door-message">{{ status.message }}</span></section>
+  {% endif %}
 </div>
 <div class="two-column">
   <section class="panel">
@@ -47,9 +60,11 @@
   <h2>设备状态</h2>
   <dl class="devices">
   {% for key, label in device_label.items() %}
+    {% if sensors_enabled or key not in ('reed', 'beams') %}
     {% set item = status.devices.get(key, {'status': 'starting', 'detail': ''}) %}
     <div><dt>{{ label }}</dt><dd><span class="pill {{ item.status }}">{{ health_label[item.status] }}</span>
       {% if item.detail %}<small>{{ item.detail }}</small>{% endif %}</dd></div>
+    {% endif %}
   {% endfor %}
   </dl>
 </section>

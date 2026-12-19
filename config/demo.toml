@@ -15,3 +15,11 @@ command_seconds = 15
 door_confirm_seconds = 15
 door_reminder_seconds = 30
 door_alarm_seconds = 120
+
+[email]
+enabled = false
+weekly_day = "sunday"
+weekly_time = "20:00"
+monthly_time = "20:00"
+weekly_threshold = 3
+monthly_threshold = 15

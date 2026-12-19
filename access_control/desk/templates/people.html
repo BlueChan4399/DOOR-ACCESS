@@ -4,15 +4,15 @@
 <header class="page-heading"><h1>人员管理</h1><a class="primary button" href="{{ url_for('new_student') }}">添加人员</a></header>
 <section class="panel">
   <div class="table-wrap"><table>
-    <thead><tr><th>学号 / 姓名</th><th>楼栋 / 宿舍</th><th>学院</th><th>人脸</th><th>卡片</th><th>账号状态</th><th>管理</th></tr></thead>
+    <thead><tr><th>学号 / 姓名</th><th>楼栋 / 宿舍</th><th>学院</th><th>班级</th><th>人脸</th><th>卡片</th><th>账号状态</th><th>管理</th></tr></thead>
     <tbody>
     {% for student in students %}
       <tr><td>{{ student.name }} <small>{{ student.id }}</small></td><td>{{ student.building }} · {{ student.room }}</td>
-      <td>{{ student.department }}</td><td>{{ '已录入' if student.samples else '待录入' }}</td>
+      <td>{{ student.department }}</td><td>{{ student.class_name or '—' }}</td><td>{{ '已录入' if student.samples else '待录入' }}</td>
       <td>{{ '已绑定' if student.card else '待绑定' }}</td>
       <td><span class="pill {{ 'online' if student.enabled else 'off' }}">{{ '启用' if student.enabled else '停用' }}</span></td>
       <td><a href="{{ url_for('person', student_id=student.id) }}">编辑</a></td></tr>
-    {% else %}<tr><td colspan="7" class="empty">请先添加参与演示的人员</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="8" class="empty">请先添加参与演示的人员</td></tr>{% endfor %}
     </tbody>
   </table></div>
 </section>

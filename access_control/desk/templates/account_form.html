@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% block title %}{{ '新增账号' if creating else '编辑账号' }} · 宿舍门禁{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div><a class="back-link" href="{{ url_for('accounts') }}">账号管理</a><h1>{{ '新增账号' if creating else account.username }}</h1></div>
+</header>
+<section class="panel">
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <div class="form-grid">
+      <label>身份
+        <select name="role">
+          {% for value in ('manager', 'counselor', 'admin') %}
+          <option value="{{ value }}"{% if account.role == value %} selected{% endif %}>{{ role_label[value] }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>账号 / 教工号
+        <input name="username" value="{{ account.username }}" maxlength="32" required
+               {% if not creating %}readonly{% endif %} placeholder="辅导员请填写教工号">
+      </label>
+      <label>邮箱（接收晚归提醒）
+        <input name="email" type="email" value="{{ account.email }}" maxlength="120" placeholder="name@example.com">
+      </label>
+      <label>密码
+        <input name="password" type="password" maxlength="128" autocomplete="new-password"
+               {% if creating %}required{% endif %}
+               placeholder="{{ '至少 10 个字符' if creating else '留空表示不修改密码' }}">
+      </label>
+    </div>
+    <p class="muted">辅导员用教工号作为登录账号；这里填写的邮箱用于接收每周/每月晚归提醒。</p>
+    <fieldset class="scope-fieldset">
+      <legend>可查看权限</legend>
+      <p class="muted">多个值用逗号或换行分隔。宿管至少填一个楼栋；辅导员至少填一个学院或班级；管理员无需填写。</p>
+      <label>可查看楼栋
+        <input name="buildings" value="{{ account.buildings }}" maxlength="1000"
+               placeholder="例如：学九楼">
+      </label>
+      <label>可查看学院
+        <input name="departments" value="{{ account.departments }}" maxlength="1000"
+               placeholder="例如：人工智能学院">
+      </label>
+      <label>可查看班级
+        <input name="classes" value="{{ account.classes }}" maxlength="1000"
+               placeholder="例如：计算机师范班">
+      </label>
+    </fieldset>
+    <button class="primary">保存账号</button>
+  </form>
+</section>
+{% endblock %}

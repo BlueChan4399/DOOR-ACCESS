@@ -13,6 +13,13 @@ EVENT_LABELS = {
 }
 
 
+def _get(account, key, default=None):
+    try:
+        return account[key]
+    except (KeyError, IndexError):
+        return default
+
+
 class Reports:
     def __init__(self, service):
         self.service = service
@@ -20,21 +27,51 @@ class Reports:
         self.building = service.policy.get("site_building", "模型楼")
 
     def _scope(self, account, nullable=False):
-        if account["role"] == "manager":
-            field = "COALESCE(s.building, ?)" if nullable else "s.building"
-            args = [self.building, account["scope"]] if nullable else [account["scope"]]
-            return f" AND {field} = ?", args
-        if account["role"] == "counselor":
-            return " AND s.department = ?", [account["scope"]]
-        return "", []
+        if _get(account, "role") == "admin":
+            return "", []
+        buildings = _get(account, "buildings") or []
+        departments = _get(account, "departments") or []
+        classes = _get(account, "classes") or []
+        if not buildings and not departments and not classes:
+            legacy = _get(account, "scope") or ""
+            if legacy:
+                if _get(account, "role") == "manager":
+                    buildings = [legacy]
+                else:
+                    classes = [legacy]
+        conditions, values = [], []
+        if buildings:
+            field = "COALESCE(s.building, ?)" if nullable and _get(account, "role") == "manager" else "s.building"
+            conditions.append(f"{field} IN ({','.join('?' for _ in buildings)})")
+            if nullable and _get(account, "role") == "manager":
+                values.append(self.building)
+            values.extend(buildings)
+        if departments:
+            conditions.append(f"s.department IN ({','.join('?' for _ in departments)})")
+            values.extend(departments)
+        if classes:
+            conditions.append(f"s.class_name IN ({','.join('?' for _ in classes)})")
+            values.extend(classes)
+        if not conditions:
+            return " AND 1 = 0", []
+        return " AND " + " AND ".join(conditions), values
 
-    def registrations(self, account, first, last, method="", department="", building="", kind="", limit=None):
+    def registrations(self, account, first, last, method="", department="", building="", kind="", class_name="", limit=None):
         scope, values = self._scope(account)
-        sql = """SELECT r.*, s.name, s.building, s.room, s.department FROM registrations r
+        sql = """SELECT r.*, s.name, s.building, s.room, s.department, s.class_name,
+                        (SELECT COUNT(DISTINCT r2.night) FROM registrations r2
+                         WHERE r2.student_id = r.student_id
+                           AND r2.night BETWEEN date(r.night, 'weekday 0', '-6 days')
+                                             AND date(r.night, 'weekday 0')) AS week_count,
+                        (SELECT GROUP_CONCAT(DISTINCT r2.night) FROM registrations r2
+                         WHERE r2.student_id = r.student_id
+                           AND r2.night BETWEEN date(r.night, 'weekday 0', '-6 days')
+                                             AND date(r.night, 'weekday 0')) AS week_dates
+                 FROM registrations r
                  JOIN students s ON s.id = r.student_id WHERE r.night BETWEEN ? AND ?""" + scope
         args = [first, last, *values]
         for field, value in (("r.method", method), ("s.department", department),
-                             ("s.building", building), ("r.kind", kind)):
+                             ("s.building", building), ("s.class_name", class_name), ("r.kind", kind)):
             if value:
                 sql += f" AND {field} = ?"
                 args.append(value)
@@ -91,11 +128,19 @@ class Reports:
                    WHERE r.night = ? AND e.kind = 'entry'""" + scope,
                 (anchor, *args),
             ).fetchone()
+            opened = db.execute(
+                """SELECT COUNT(*) AS n FROM commands c
+                   JOIN students s ON s.id = c.student_id
+                   JOIN registrations r ON r.id = c.registration_id
+                   WHERE r.night = ? AND c.status IN ('completed','covered')""" + scope,
+                (anchor, *args),
+            ).fetchone()
         count_by_day = {row["night"]: row["n"] for row in counts}
         return {
             "dates": [(d, count_by_day.get(d, 0)) for d in days],
             "registered": count_by_day.get(anchor, 0),
             "methods": methods, "activity": activity, "anomalies": anomalies, "passes": passes,
+            "opened": opened["n"],
         }
 
     def commands(self, account, first, last, limit=100):
@@ -106,6 +151,42 @@ class Reports:
                    JOIN events auth ON auth.id = c.auth_event_id
                    WHERE auth.night BETWEEN ? AND ?""" + scope + " ORDER BY c.id DESC LIMIT ?",
                 (first, last, *args, limit),
+            ).fetchall()
+
+    def frequent(self, account, anchor, threshold=3):
+        """本周（所选日期所在周，周一至周日）晚归达到阈值的学生。"""
+        day = date.fromisoformat(anchor)
+        start = day - timedelta(days=day.weekday())
+        end = start + timedelta(days=6)
+        scope, values = self._scope(account)
+        with self.db.connection() as db:
+            rows = db.execute(
+                """SELECT s.id AS student_id, s.name, s.department, s.class_name, s.building, s.room,
+                          COUNT(DISTINCT r.night) AS late_count
+                   FROM registrations r JOIN students s ON s.id = r.student_id
+                   WHERE r.night BETWEEN ? AND ?""" + scope + """
+                   GROUP BY s.id, s.name, s.department, s.class_name, s.building, s.room
+                   HAVING COUNT(DISTINCT r.night) >= ?
+                   ORDER BY late_count DESC, s.id
+                   LIMIT 50""",
+                (start.isoformat(), end.isoformat(), *values, threshold),
+            ).fetchall()
+        return {"start": start.isoformat(), "end": end.isoformat(),
+                "threshold": threshold, "rows": rows}
+
+    def late_students(self, account, start, end, threshold):
+        """指定日期范围内晚归达到阈值的学生名单。"""
+        scope, values = self._scope(account)
+        with self.db.connection() as db:
+            return db.execute(
+                """SELECT s.id AS student_id, s.name, s.department, s.class_name,
+                          s.building, s.room, COUNT(DISTINCT r.night) AS late_count
+                   FROM registrations r JOIN students s ON s.id = r.student_id
+                   WHERE r.night BETWEEN ? AND ?""" + scope + """
+                   GROUP BY s.id, s.name, s.department, s.class_name, s.building, s.room
+                   HAVING COUNT(DISTINCT r.night) >= ?
+                   ORDER BY late_count DESC, s.id""",
+                (start, end, *values, threshold),
             ).fetchall()
 
     def manual(self, account, student_id, night, note):

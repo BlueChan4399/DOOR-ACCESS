@@ -123,3 +123,19 @@ enabled = false
 chip = "gpio3"
 line = 5  # IO2, GPIO3_A5
 active_low = false
+
+[email]
+# 开启后，系统每周给辅导员发送其班级本周晚归 ≥ weekly_threshold 次的学生名单，
+# 每月末发送本月晚归 ≥ monthly_threshold 次的名单；没有名单的辅导员不发。
+enabled = false
+smtp_host = ""
+smtp_port = 587
+smtp_username = ""
+smtp_password = ""
+smtp_security = "starttls"  # starttls | ssl | none
+from_address = ""
+weekly_day = "sunday"       # monday–sunday 或 0–6
+weekly_time = "20:00"
+monthly_time = "20:00"
+weekly_threshold = 3
+monthly_threshold = 15

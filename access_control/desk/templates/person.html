@@ -23,6 +23,7 @@
         {% for name, label in [('name', '姓名'), ('building', '楼栋'), ('room', '宿舍'), ('department', '学院')] %}
         <label>{{ label }}<input name="{{ name }}" value="{{ student[name]|default('') }}" maxlength="60" required></label>
         {% endfor %}
+        <label>班级<input name="class_name" value="{{ student.class_name|default('') }}" maxlength="60"></label>
       </div>
       <label>卡号<input name="card" value="{{ student.card or '' }}" maxlength="50" id="card-value" autocomplete="off"></label>
       <div class="row-form">

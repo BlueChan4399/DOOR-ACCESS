@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import hmac
 import io
+import re
 import secrets
 import time
 from collections import deque
@@ -25,8 +26,25 @@ COMMAND = {
 DEVICE = {"camera": "人脸摄像头", "rfid": "RFID 读卡器", "reed": "门磁", "beams": "通行光束",
           "servo": "舵机", "signals": "LED / 蜂鸣器"}
 HEALTH = {"online": "在线", "off": "未启用", "simulated": "模拟", "error": "故障", "starting": "启动中"}
-DOOR = {"open": "门已打开", "closed": "门已关好", "unknown": "门状态待确认", "disabled": "门磁未启用"}
+DOOR = {"open": "门已打开", "closed": "门已关好", "unknown": "门状态待确认", "disabled": "门禁运行中"}
 ROLE = {"admin": "管理员", "manager": "宿管", "counselor": "辅导员"}
+LOGIN_ROLES = {
+    "manager": {
+        "label": "宿管", "code": "DORM",
+        "description": "使用管理员分配的宿管账号登录，查看本人负责楼栋的学生登记。",
+        "username_label": "宿管账号",
+    },
+    "counselor": {
+        "label": "辅导员", "code": "ADVISER",
+        "description": "使用教工号登录，查看授权学院和班级的学生登记。",
+        "username_label": "教工号",
+    },
+    "admin": {
+        "label": "管理员", "code": "ADMIN",
+        "description": "管理员登录，可维护账号、权限和全部学生数据。",
+        "username_label": "管理员账号",
+    },
+}
 
 
 FACE_PROMPTS = {
@@ -62,11 +80,7 @@ FACE_HINTS = {
 
 
 def masked_name(name):
-    """Surname, then * for each hidden character, then the last character.
-
-    Two-character names show as 张*; longer ones as 张*丰 or 张**丰 (the middle
-    characters are hidden), so the door screen never shows the full name.
-    """
+    """Surname, then * for each hidden character, then the last character."""
     compound = ("欧阳", "上官", "司马", "诸葛", "东方", "皇甫", "令狐", "慕容")
     surname = name[:2] if name.startswith(compound) else name[:1]
     given = name[len(surname):]
@@ -109,6 +123,10 @@ def create_app(runtime, secret):
         MAX_CONTENT_LENGTH=32_768,
     )
     people, reports, service = runtime.people, runtime.reports, runtime.service
+    sensors_enabled = runtime.config.demo or any(
+        runtime.config.sensors.get(name, {}).get("enabled", False)
+        for name in ("reed", "beam_a", "beam_b")
+    )
     attempts = LoginAttempts()
 
     def staff(*roles):
@@ -134,11 +152,15 @@ def create_app(runtime, secret):
     @app.before_request
     def load_session():
         g.account = None
+        g.base_account = None
         username = session.get("username")
         if username:
             account = people.account(username)
             if account is not None and hmac.compare_digest(session.get("revision", ""), signature(account)):
                 g.account = account
+                session.pop("view_role", None)
+                session.pop("view_scope", None)
+                session.pop("identity", None)
             else:
                 session.clear()
         if request.method == "POST":
@@ -159,7 +181,8 @@ def create_app(runtime, secret):
 
     @app.context_processor
     def labels():
-        return dict(csrf=csrf, demo=runtime.config.demo, method_label=METHOD, kind_label=KIND,
+        return dict(csrf=csrf, demo=runtime.config.demo, sensors_enabled=sensors_enabled,
+                    method_label=METHOD, kind_label=KIND,
                     event_label=EVENT_LABELS, command_label=COMMAND, device_label=DEVICE,
                     health_label=HEALTH, door_label=DOOR, role_label=ROLE)
 
@@ -197,20 +220,28 @@ def create_app(runtime, secret):
     def login():
         if g.account:
             return redirect(url_for("dashboard"))
+        role = request.args.get("role", "")
+        if role not in LOGIN_ROLES:
+            role = ""
         if request.method == "POST":
+            role = request.form.get("role", "")
+            if role not in LOGIN_ROLES:
+                role = ""
             source = request.remote_addr or ""
             if not attempts.allow(source):
-                return render_template("login.html", error="尝试次数过多，请稍后再试。"), 429
+                return render_template("login.html", roles=LOGIN_ROLES, role=role,
+                                       error="尝试次数过多，请稍后再试。"), 429
             account = people.login(request.form.get("username", "").strip(), request.form.get("password", ""))
-            if account:
+            if account and (not role or account["role"] == role):
                 attempts.clear(source)
                 session.clear()
                 session.permanent = True
                 session["username"] = account["username"]
                 session["revision"] = signature(account)
                 return redirect(url_for("dashboard"))
-            return render_template("login.html", error="账号或密码错误。"), 401
-        return render_template("login.html")
+            error = "身份与账号不匹配，请检查身份和账号。" if account else "账号或密码错误。"
+            return render_template("login.html", roles=LOGIN_ROLES, role=role, error=error), 401
+        return render_template("login.html", roles=LOGIN_ROLES, role=role)
 
     @app.post("/logout")
     @staff()
@@ -278,6 +309,7 @@ def create_app(runtime, secret):
             "first": first, "last": last, "method": request.args.get("method", "")[:20],
             "department": request.args.get("department", "").strip()[:60],
             "building": request.args.get("building", "").strip()[:60],
+            "class_name": request.args.get("class_name", "").strip()[:60],
             "kind": request.args.get("kind", "")[:10],
         }
 
@@ -300,10 +332,11 @@ def create_app(runtime, secret):
                 return "'" + value
             return value
 
-        out.writerow(["晚归日期", "学号", "姓名", "楼栋", "宿舍", "学院", "识别方式", "登记方式", "登记时间", "备注"])
+        out.writerow(["晚归日期", "学号", "姓名", "楼栋", "宿舍", "学院", "班级", "识别方式", "登记方式", "登记时间", "备注"])
         for row in rows:
             out.writerow([cell(value) for value in (
-                row["night"], row["student_id"], row["name"], row["building"], row["room"], row["department"],
+                row["night"], row["student_id"], row["name"], row["building"], row["room"],
+                row["department"], row["class_name"],
                 METHOD[row["method"]], KIND[row["kind"]], local_stamp(row["created_at"]).isoformat(), row["note"],
             )])
         return Response("\ufeff" + buffer.getvalue(), mimetype="text/csv",
@@ -430,6 +463,82 @@ def create_app(runtime, secret):
     @staff("admin")
     def recent_card():
         return {"card": runtime.state.recent_card()}
+
+    def account_form_values(account=None, form=None, creating=False):
+        if form is not None:
+            return {
+                "username": form.get("username", ""),
+                "role": form.get("role", ""),
+                "email": form.get("email", ""),
+                "buildings": form.get("buildings", ""),
+                "departments": form.get("departments", ""),
+                "classes": form.get("classes", ""),
+            }
+        account = account or {}
+        return {
+            "username": account.get("username", "") if not creating else "",
+            "role": account.get("role", "") if not creating else "manager",
+            "email": account.get("email", ""),
+            "buildings": "、".join(account.get("buildings", [])),
+            "departments": "、".join(account.get("departments", [])),
+            "classes": "、".join(account.get("classes", [])),
+        }
+
+    def requested_scopes():
+        def split(value):
+            return [part.strip() for part in re.split(r"[\n,，、;；]+", value or "") if part.strip()]
+        return (split(request.form.get("buildings", "")),
+                split(request.form.get("departments", "")),
+                split(request.form.get("classes", "")))
+
+    @app.get("/admin/accounts")
+    @staff("admin")
+    def accounts():
+        return render_template("accounts.html", accounts=people.accounts())
+
+    @app.route("/admin/accounts/new", methods=["GET", "POST"])
+    @staff("admin")
+    def account_new():
+        if request.method == "POST":
+            buildings, departments, classes = requested_scopes()
+            try:
+                people.save_account(
+                    request.form.get("username", ""), request.form.get("role", ""),
+                    request.form.get("password", ""), request.form.get("email", ""),
+                    buildings, departments, classes, create=True,
+                )
+            except UserError as exc:
+                flash(str(exc), "warn")
+                return render_template("account_form.html", account=account_form_values(form=request.form),
+                                       creating=True, role_label=ROLE), 422
+            flash("账号已创建。", "ok")
+            return redirect(url_for("accounts"))
+        return render_template("account_form.html", account=account_form_values(creating=True),
+                               creating=True, role_label=ROLE)
+
+    @app.route("/admin/accounts/<username>", methods=["GET", "POST"])
+    @staff("admin")
+    def account_edit(username):
+        account = people.account(username)
+        if account is None:
+            abort(404)
+        if request.method == "POST":
+            buildings, departments, classes = requested_scopes()
+            try:
+                people.save_account(
+                    account["username"], request.form.get("role", ""),
+                    request.form.get("password", ""), request.form.get("email", ""),
+                    buildings, departments, classes, create=False,
+                )
+            except UserError as exc:
+                flash(str(exc), "warn")
+                return render_template("account_form.html",
+                                       account=account_form_values(account, request.form),
+                                       creating=False, role_label=ROLE), 422
+            flash("账号已更新。", "ok")
+            return redirect(url_for("accounts"))
+        return render_template("account_form.html", account=account_form_values(account),
+                               creating=False, role_label=ROLE)
 
     @app.route("/demo", methods=["GET", "POST"])
     @staff("admin")

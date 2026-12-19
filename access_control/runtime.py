@@ -7,6 +7,7 @@ from .actuator.controller import Controller, Signals
 from .actuator.voice import Beeper
 from .demo import ModelRig
 from .desk.database import Database
+from .desk.notifications import Notifications
 from .desk.people import People
 from .desk.reports import Reports
 from .desk.service import Service
@@ -29,6 +30,10 @@ class Runtime:
         self.service = Service(self.db, config)
         self.people = People(self.service)
         self.reports = Reports(self.service)
+        self.notifications = (
+            Notifications(self.config.email, self.people, self.reports, self.service)
+            if self.config.email.get("enabled") else None
+        )
         self.rig = ModelRig() if config.demo else None
         self.beeper = Beeper(config.signals.get("beep", {}))
         self.face = FaceCamera(config.camera, config.path(config.camera.get("models_dir", "../models")),
@@ -83,6 +88,8 @@ class Runtime:
                 devices.append(("uno", self.bridge.run, ()))
             if self.config.rfid["mode"] != "uno":
                 devices.append(("rfid", self.reader.run, ()))
+        if self.notifications:
+            devices.append(("notifications", self.notifications.run, ()))
         for name, work, args in devices:
             stop = self.bridge_stopped if name == "uno" else self.stopped
             thread = Thread(target=work, name=name, args=(stop, *args), daemon=True)

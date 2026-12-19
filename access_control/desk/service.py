@@ -53,7 +53,7 @@ class Service:
             else:
                 raise ValueError("无法处理该识别来源")
             if student is None:
-                self.event(db, now, "auth_denied", detail=method)
+                self.event(db, now, "auth_denied", detail=method, anomaly=True)
                 return "denied"
             student_id = student["id"]
             recent = db.execute(

@@ -1,14 +1,47 @@
 {% extends 'base.html' %}
-{% block title %}管理登录 · 宿舍门禁{% endblock %}
+{% block title %}{% if role %}{{ roles[role].label }}登录{% else %}选择身份{% endif %} · 宿舍门禁{% endblock %}
+{% block body_class %}login-page{% endblock %}
 {% block content %}
+{% if not role %}
+<section class="login-choose" aria-labelledby="role-title">
+  <div class="identity-hero">
+    <div>
+      <p class="dashboard-kicker">DORM ACCESS</p>
+      <h1 id="role-title">选择身份</h1>
+      <p>请选择登录身份，然后使用对应账号进入系统。</p>
+    </div>
+  </div>
+  {% if error %}<p class="notice warn" role="alert">{{ error }}</p>{% endif %}
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  <div class="login-role-grid">
+    {% for key, item in roles.items() %}
+    <a class="panel login-role-card" href="{{ url_for('login', role=key) }}">
+      <span class="identity-code">{{ item.code }}</span>
+      <h2>{{ item.label }}</h2>
+      <p>{{ item.description }}</p>
+      <span class="text-button">进入登录 →</span>
+    </a>
+    {% endfor %}
+  </div>
+  <p class="identity-note">宿管使用管理员分配的账号；辅导员使用教工号；管理员负责账号和权限管理。</p>
+</section>
+{% else %}
 <section class="panel login-panel" aria-labelledby="login-title">
-  <h1 id="login-title">管理登录</h1>
+  <a class="back-link" href="{{ url_for('login') }}">← 选择其他身份</a>
+  <p class="dashboard-kicker">{{ roles[role].code }}</p>
+  <h1 id="login-title">{{ roles[role].label }}登录</h1>
+  <p class="muted">{{ roles[role].description }}</p>
   {% if error %}<p class="notice warn" role="alert">{{ error }}</p>{% endif %}
   <form method="post" class="stack">
     <input type="hidden" name="csrf" value="{{ csrf() }}">
-    <label>账号<input name="username" maxlength="32" autocomplete="username" required autofocus></label>
+    <input type="hidden" name="role" value="{{ role }}">
+    <label>{{ roles[role].username_label }}
+      <input name="username" maxlength="32" autocomplete="username" required autofocus
+             placeholder="请输入{{ roles[role].username_label }}">
+    </label>
     <label>密码<input name="password" type="password" maxlength="128" autocomplete="current-password" required></label>
     <button class="primary">登录</button>
   </form>
 </section>
+{% endif %}
 {% endblock %}

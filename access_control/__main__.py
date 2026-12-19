@@ -88,6 +88,22 @@ def set_staff(config, args):
     print(f"已保存账号 {username}")
 
 
+def send_notifications(config, args):
+    runtime = Runtime(config)
+    if runtime.notifications is None:
+        raise ValueError("请先在 config/local.toml 中启用 email.enabled")
+    sent = runtime.notifications.send_now(args.kind)
+    print("已发送：" + ("、".join(sent) if sent else "无（没有符合条件的学生或本期已发送）"))
+
+
+def send_test_email(config, args):
+    runtime = Runtime(config)
+    if runtime.notifications is None:
+        raise ValueError("请先在 config/local.toml 中启用 email.enabled")
+    recipient = runtime.notifications.send_test(args.recipient)
+    print(f"测试邮件已发送到：{recipient}")
+
+
 def model_check(config):
     settings = config.camera
     engine = FaceEngine(config.path(settings.get("models_dir", "../models")), settings)
@@ -175,8 +191,12 @@ def main():
     staff = commands.add_parser("set-staff", help="创建管理账号或重置密码")
     staff.add_argument("username")
     staff.add_argument("--role", choices=["admin", "manager", "counselor"], default="admin")
-    staff.add_argument("--scope", default="", help="宿管的楼栋或辅导员的学院")
+    staff.add_argument("--scope", default="", help="宿管的楼栋，或辅导员的一个学院/班级")
     staff.add_argument("--password-stdin", action="store_true", help=argparse.SUPPRESS)
+    send = commands.add_parser("send-notifications", help="立即发送一次晚归提醒（用于测试 SMTP/名单）")
+    send.add_argument("--kind", choices=["weekly", "monthly"], default="weekly")
+    mail_test = commands.add_parser("send-test-email", help="发送一封测试邮件，不读取学生名单、不写发送记录")
+    mail_test.add_argument("recipient", help="收件邮箱")
     commands.add_parser("model-check", help="验证模型推理")
     camera = commands.add_parser("camera-check", help="读帧并输出尺寸与色彩统计")
     camera.add_argument("--device")
@@ -192,6 +212,10 @@ def main():
             serve(config, args.seed_demo)
         elif args.command == "set-staff":
             set_staff(config, args)
+        elif args.command == "send-notifications":
+            send_notifications(config, args)
+        elif args.command == "send-test-email":
+            send_test_email(config, args)
         elif args.command == "model-check":
             model_check(config)
         elif args.command == "camera-check":

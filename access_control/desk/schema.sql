@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS students (
     building TEXT NOT NULL,
     room TEXT NOT NULL,
     department TEXT NOT NULL,
+    class_name TEXT NOT NULL DEFAULT '',
     card TEXT UNIQUE,
     enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0, 1))
 );
@@ -17,7 +18,11 @@ CREATE TABLE IF NOT EXISTS accounts (
     username TEXT PRIMARY KEY COLLATE NOCASE,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK(role IN ('admin', 'manager', 'counselor')),
-    scope TEXT NOT NULL DEFAULT ''
+    scope TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    scope_buildings TEXT NOT NULL DEFAULT '[]',
+    scope_departments TEXT NOT NULL DEFAULT '[]',
+    scope_classes TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS face_samples (
@@ -82,3 +87,14 @@ CREATE TABLE IF NOT EXISTS commands (
 );
 CREATE INDEX IF NOT EXISTS command_status ON commands(status, id);
 CREATE INDEX IF NOT EXISTS command_students ON commands(student_id, id);
+
+CREATE TABLE IF NOT EXISTS notification_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    period TEXT NOT NULL,
+    account TEXT NOT NULL,
+    status TEXT NOT NULL,
+    sent_at REAL NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    UNIQUE(kind, period, account)
+);

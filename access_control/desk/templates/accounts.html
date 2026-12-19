@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block title %}账号管理 · 宿舍门禁{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div>
+    <h1>账号管理</h1>
+    <p>宿管按楼栋分配账号，辅导员使用教工号，账号的可查看范围和邮箱在此维护。</p>
+  </div>
+  <a class="primary button" href="{{ url_for('account_new') }}">新增账号</a>
+</header>
+<section class="panel">
+  <p class="muted">宿管账号建议按学1–学20楼各建一个；辅导员账号请使用教工号作为账号，并设置可查看学院、班级和邮箱。邮箱用于接收每周/每月晚归提醒，未填邮箱的账号不会收到邮件。</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>账号 / 教工号</th><th>身份</th><th>邮箱</th><th>可查看楼栋</th><th>可查看学院</th><th>可查看班级</th><th>管理</th></tr></thead>
+    <tbody>
+    {% for account in accounts %}
+      <tr>
+        <td><strong>{{ account.username }}</strong></td>
+        <td><span class="pill {{ 'online' if account.role == 'admin' else 'queued' }}">{{ role_label[account.role] }}</span></td>
+        <td>{{ account.email or '—' }}</td>
+        <td>{{ account.buildings|join('、') or '—' }}</td>
+        <td>{{ account.departments|join('、') or '—' }}</td>
+        <td>{{ account.classes|join('、') or '—' }}</td>
+        <td><a href="{{ url_for('account_edit', username=account.username) }}">编辑</a></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7" class="empty">还没有账号，请先创建管理员账号。</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

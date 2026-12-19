@@ -20,6 +20,7 @@ class Config:
     sensors: dict
     servo: dict
     signals: dict
+    email: dict
 
     @property
     def demo(self):
@@ -92,10 +93,42 @@ def load_config(filename) -> Config:
     if servo["mode"] != "off":
         validate_servo(servo)
     validate_gpio(sensors, signals, rfid)
+    email = {
+        "enabled": False, "smtp_host": "", "smtp_port": 587,
+        "smtp_username": "", "smtp_password": "", "smtp_security": "starttls",
+        "from_address": "", "weekly_day": "sunday", "weekly_time": "20:00",
+        "monthly_time": "20:00", "weekly_threshold": 3, "monthly_threshold": 15,
+        **raw.get("email", {}),
+    }
+    if email["smtp_security"] not in ("starttls", "ssl", "none"):
+        raise ValueError("email.smtp_security 应为 starttls、ssl 或 none")
+    if not isinstance(email["smtp_port"], int) or not 1 <= email["smtp_port"] <= 65535:
+        raise ValueError("email.smtp_port 应为有效端口")
+    for key in ("weekly_time", "monthly_time"):
+        if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", email[key]):
+            raise ValueError(f"email.{key} 应为 HH:MM")
+    email["weekly_day"] = weekday_number(email["weekly_day"])
+    for key in ("weekly_threshold", "monthly_threshold"):
+        if not isinstance(email[key], int) or email[key] < 1:
+            raise ValueError(f"email.{key} 须为正整数")
+    if email["enabled"] and (not email["smtp_host"] or not email["from_address"]):
+        raise ValueError("已启用邮件提醒，须填写 email.smtp_host 和 email.from_address")
     return Config(
         filename, mode, (filename.parent / raw["data_dir"]).resolve(),
-        web, policy, camera, rfid, sensors, servo, signals,
+        web, policy, camera, rfid, sensors, servo, signals, email,
     )
+
+
+def weekday_number(value):
+    names = {
+        "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3,
+        "friday": 4, "saturday": 5, "sunday": 6,
+    }
+    if isinstance(value, int) and 0 <= value <= 6:
+        return value
+    if isinstance(value, str) and value.lower() in names:
+        return names[value.lower()]
+    raise ValueError("email.weekly_day 应为 monday–sunday 或 0–6")
 
 
 def validate_servo(servo):

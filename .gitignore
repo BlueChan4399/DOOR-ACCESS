@@ -1,4 +1,11 @@
 .venv/
+deps/
+.tmp/
+.tmp-*/
+.preview/
+.preview_server.py
+.smoke*.py
+email-config-*.toml
 __pycache__/
 *.py[cod]
 .local/

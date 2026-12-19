@@ -19,6 +19,7 @@
       {% endfor %}
       {% if g.account.role == 'admin' %}
         <a href="{{ url_for('roster') }}"{% if request.endpoint in ('roster', 'person', 'new_student') %} aria-current="page"{% endif %}>人员</a>
+        <a href="{{ url_for('accounts') }}"{% if request.endpoint in ('accounts', 'account_new', 'account_edit') %} aria-current="page"{% endif %}>账号</a>
         {% if demo %}<a href="{{ url_for('simulator') }}"{% if request.endpoint == 'simulator' %} aria-current="page"{% endif %}>演示台</a>{% endif %}
       {% endif %}
     </nav>
