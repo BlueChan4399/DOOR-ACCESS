@@ -3,7 +3,7 @@
 {% block content %}
 <header class="page-heading">
   <h1>账号管理</h1>
-  {% if cloud %}<p class="muted">云端仅展示已同步账号。账号创建、修改和密码管理请前往开发板本地后台。</p>
+  {% if cloud %}<p class="muted">上方为云端独立登录账号。账号创建、修改和密码管理请前往开发板本地后台。</p>
   {% else %}<a class="primary button" href="{{ url_for('account_new') }}">新增账号</a>{% endif %}
 </header>
 <section class="panel">
@@ -26,4 +26,19 @@
     </tbody>
   </table></div>
 </section>
+{% if cloud %}
+<section class="panel">
+  <div class="section-heading"><h2>板端同步账号</h2><span class="section-meta">只读同步</span></div>
+  <p class="muted">这些账号来自开发板数据库，仅展示基本信息和授权范围，不能用于云端登录。</p>
+  <div class="table-wrap" role="region" aria-label="板端同步账号列表" tabindex="0"><table>
+    <thead><tr><th>账号 / 教工号</th><th>身份</th><th>邮箱</th><th>可查看楼栋</th><th>可查看学院</th><th>可查看班级</th></tr></thead>
+    <tbody>{% for account in board_accounts %}
+      <tr><td><strong>{{ account.username }}</strong></td>
+      <td><span class="pill {{ 'online' if account.role == 'admin' else 'queued' }}">{{ role_label[account.role] }}</span></td>
+      <td>{{ account.email or '—' }}</td><td>{{ account.buildings|join('、') or '—' }}</td>
+      <td>{{ account.departments|join('、') or '—' }}</td><td>{{ account.classes|join('、') or '—' }}</td></tr>
+    {% else %}<tr><td colspan="6" class="empty">尚未同步板端账号</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
 {% endblock %}

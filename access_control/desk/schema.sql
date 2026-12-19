@@ -32,6 +32,12 @@ CREATE TABLE IF NOT EXISTS face_samples (
 );
 CREATE INDEX IF NOT EXISTS face_student ON face_samples(student_id);
 
+CREATE TABLE IF NOT EXISTS sync_student_status (
+    student_id TEXT PRIMARY KEY REFERENCES students(id) ON DELETE CASCADE,
+    face_enrolled INTEGER NOT NULL CHECK(face_enrolled IN (0, 1)),
+    rfid_bound INTEGER NOT NULL CHECK(rfid_bound IN (0, 1))
+);
+
 CREATE TABLE IF NOT EXISTS registrations (
     id INTEGER PRIMARY KEY,
     student_id TEXT NOT NULL REFERENCES students(id),
