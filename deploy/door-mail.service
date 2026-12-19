@@ -1,0 +1,18 @@
+[Unit]
+Description=Door late-return mail worker
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=wyt
+WorkingDirectory=/home/wyt/door-mail-service
+ExecStart=/home/wyt/door-mail-service/.venv/bin/python /home/wyt/door-mail-service/mail_worker.py
+Restart=on-failure
+RestartSec=10
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

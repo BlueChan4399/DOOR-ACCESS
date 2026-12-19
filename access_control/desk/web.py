@@ -114,8 +114,13 @@ class LoginAttempts:
 
 def create_app(runtime, secret):
     app = Flask(__name__)
+    cloud = runtime.config.mode == "cloud_admin"
+    if cloud and runtime.config.web.get("trust_proxy", False):
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+    cloud_reads = {"index", "dashboard", "registrations", "export_csv", "roster", "static", "login"}
     app.config.update(
-        SECRET_KEY=secret, SESSION_COOKIE_NAME="door_model_session", SESSION_COOKIE_HTTPONLY=True,
+        SECRET_KEY=secret, SESSION_COOKIE_NAME="door_cloud_session" if cloud else "door_model_session", SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=runtime.config.web["secure_cookie"],
         PERMANENT_SESSION_LIFETIME=timedelta(hours=8), SESSION_REFRESH_EACH_REQUEST=False,
         MAX_CONTENT_LENGTH=32_768,
@@ -135,6 +140,9 @@ def create_app(runtime, secret):
                     return redirect(url_for("login"))
                 if roles and g.account["role"] not in roles:
                     abort(403)
+                if cloud and request.method in ("GET", "HEAD"):
+                    with runtime.db.read_snapshot():
+                        return view(*args, **kwargs)
                 return view(*args, **kwargs)
             return wrapped
         return check
@@ -151,6 +159,11 @@ def create_app(runtime, secret):
     def load_session():
         g.account = None
         g.base_account = None
+        if cloud:
+            read_allowed = request.method in ("GET", "HEAD") and request.endpoint in cloud_reads
+            auth_allowed = request.method == "POST" and request.endpoint in ("login", "logout")
+            if not (read_allowed or auth_allowed):
+                abort(403)
         username = session.get("username")
         if username:
             account = people.account(username)
@@ -179,7 +192,10 @@ def create_app(runtime, secret):
 
     @app.context_processor
     def labels():
-        return dict(csrf=csrf, demo=runtime.config.demo, sensors_enabled=sensors_enabled,
+        sync = runtime.sync_status() if cloud and g.account and request.endpoint in cloud_reads else None
+        return dict(csrf=csrf, demo=runtime.config.demo, cloud=cloud, sync=sync,
+                    weekly_threshold=runtime.config.email["weekly_threshold"] if cloud else 3,
+                    sensors_enabled=sensors_enabled,
                     method_label=METHOD, kind_label=KIND,
                     event_label=EVENT_LABELS, command_label=COMMAND, device_label=DEVICE,
                     health_label=HEALTH, door_label=DOOR, role_label=ROLE)
@@ -187,6 +203,10 @@ def create_app(runtime, secret):
     @app.template_filter("stamp")
     def stamp(value):
         return local_stamp(value).strftime("%m-%d %H:%M:%S") if value is not None else "—"
+
+    @app.template_filter("full_stamp")
+    def full_stamp(value):
+        return local_stamp(value).strftime("%Y-%m-%d %H:%M:%S") if value is not None else "未知"
 
     @app.errorhandler(400)
     @app.errorhandler(403)
@@ -197,7 +217,7 @@ def create_app(runtime, secret):
         return render_template("error.html", message=message), error.code
 
     def today():
-        return service.nights.report_day(service.clock())
+        return runtime.report_day() if cloud else service.nights.report_day(service.clock())
 
     def dates(raw_first, raw_last):
         try:
@@ -297,7 +317,12 @@ def create_app(runtime, secret):
     @staff()
     def dashboard():
         _, day = dates(request.args.get("day"), request.args.get("day"))
-        metrics = reports.summary(g.account, day)
+        metrics = reports.summary(g.account, day, include_hardware=not cloud)
+        if cloud:
+            periods = reports.periods(g.account, day, runtime.config.email["weekly_threshold"],
+                                      runtime.config.email["monthly_threshold"])
+            return render_template("dashboard.html", day=day, metrics=metrics, periods=periods,
+                                   devices={}, gate_status="offline", gate_label="云端查询模式")
         snapshot = runtime.state.snapshot()
         devices = {
             key: snapshot["devices"].get(key, {"status": "starting", "detail": ""})
@@ -321,6 +346,8 @@ def create_app(runtime, secret):
         role = g.account["role"]
         return {
             "first": first, "last": last, "method": request.args.get("method", "")[:20],
+            "name": request.args.get("name", "").strip()[:60],
+            "student_id": request.args.get("student_id", "").strip()[:60],
             "department": "" if role == "counselor" else request.args.get("department", "").strip()[:60],
             "building": "" if role == "manager" else request.args.get("building", "").strip()[:60],
             "class_name": request.args.get("class_name", "").strip()[:60],
@@ -346,7 +373,7 @@ def create_app(runtime, secret):
         )
 
     @app.get("/admin/registrations.csv")
-    @staff("admin", "manager")
+    @staff(*(() if cloud else ("admin", "manager")))
     def export_csv():
         rows = reports.registrations(g.account, **record_filters())
         buffer = io.StringIO()
@@ -406,8 +433,12 @@ def create_app(runtime, secret):
         return redirect(url_for("anomalies"))
 
     @app.get("/admin/people")
-    @staff("admin")
+    @staff(*(() if cloud else ("admin",)))
     def roster():
+        if cloud:
+            filters = {key: request.args.get(key, "").strip()[:60]
+                       for key in ("name", "student_id", "building", "department", "class_name")}
+            return render_template("people.html", students=reports.roster(g.account, **filters), filters=filters)
         return render_template("people.html", students=people.roster())
 
     @app.route("/admin/people/new", methods=["GET", "POST"])

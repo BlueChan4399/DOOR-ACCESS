@@ -1,0 +1,45 @@
+"""Export only the fields needed for mail and read-only cloud management."""
+import argparse
+import json
+import sqlite3
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DB = ROOT / ".local/board/access.sqlite3"
+
+
+def export_snapshot(path=DB, clock=time.time):
+    db = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+    db.row_factory = sqlite3.Row
+    try:
+        db.execute("BEGIN")
+        # Record a conservative cutoff before the first read establishes the snapshot.
+        exported_at = clock()
+        students = db.execute("""
+            SELECT id, name, building, room, department, class_name, enabled
+            FROM students
+        """).fetchall()
+        accounts = db.execute("""
+            SELECT username, role, scope, email, scope_buildings, scope_departments, scope_classes
+            FROM accounts WHERE role = 'counselor'
+        """).fetchall()
+        registrations = db.execute("""
+            SELECT id, student_id, night, method, kind, created_at
+            FROM registrations
+        """).fetchall()
+        return {
+            "version": 1, "exported_at": exported_at,
+            "students": [dict(row) for row in students],
+            "accounts": [dict(row) for row in accounts],
+            "registrations": [dict(row) for row in registrations],
+        }
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--db", type=Path, default=DB)
+    args = parser.parse_args()
+    print(json.dumps(export_snapshot(args.db), ensure_ascii=False))

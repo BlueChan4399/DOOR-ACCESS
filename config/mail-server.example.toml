@@ -1,0 +1,29 @@
+# Copy to config/mail-server.toml on the mail server and chmod 600.
+mode = "board"
+data_dir = "../.local/mail-server"
+
+[web]
+host = "127.0.0.1"
+
+[camera]
+enabled = false
+
+[rfid]
+mode = "off"
+
+[servo]
+mode = "off"
+
+[email]
+enabled = false
+smtp_host = ""
+smtp_port = 587
+smtp_username = ""
+smtp_password = ""
+from_address = ""
+smtp_security = "starttls"
+weekly_day = "sunday"
+weekly_time = "20:00"
+monthly_time = "20:00"
+weekly_threshold = 3
+monthly_threshold = 15

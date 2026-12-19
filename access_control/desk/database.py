@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 # 本次演示四位学生的班级补全；已有班级不会被覆盖。
@@ -15,10 +16,14 @@ CLASS_DEFAULTS = {
 
 
 class Database:
-    def __init__(self, path):
-        self.path = Path(path)
+    def __init__(self, path, read_only=False):
+        self.path = Path(path).resolve()
+        self.read_only = read_only
+        self._snapshot = ContextVar('database_snapshot', default=None)
 
     def initialize(self, mode):
+        if self.read_only:
+            raise ValueError('只读数据库不允许初始化。')
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.path.touch(mode=0o600, exist_ok=True)
         with self.connection() as db:
@@ -88,9 +93,18 @@ class Database:
 
     @contextmanager
     def connection(self, write=False):
-        db = sqlite3.connect(str(self.path), timeout=5)
+        snapshot = self._snapshot.get()
+        if write and (self.read_only or snapshot is not None):
+            raise ValueError("当前数据库连接只允许读取。")
+        if snapshot is not None:
+            yield snapshot
+            return
+        target = self.path.as_uri() + "?mode=ro" if self.read_only else str(self.path)
+        db = sqlite3.connect(target, uri=self.read_only, timeout=30)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
+        if self.read_only:
+            db.execute("PRAGMA query_only = ON")
         try:
             if write:
                 db.execute("BEGIN IMMEDIATE")
@@ -101,6 +115,20 @@ class Database:
             raise
         finally:
             db.close()
+
+    @contextmanager
+    def read_snapshot(self):
+        """Reuse one SQLite read transaction for related queries in this thread."""
+        if self._snapshot.get() is not None:
+            yield
+            return
+        with self.connection() as db:
+            db.execute("BEGIN")
+            token = self._snapshot.set(db)
+            try:
+                yield
+            finally:
+                self._snapshot.reset(token)
 
 
 def _scope_list(value):

@@ -1,0 +1,11 @@
+[Unit]
+Description=Door data synchronization
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ztl
+WorkingDirectory=/home/ztl/door-access
+ExecStart=/bin/bash /home/ztl/door-access/sync/sync_push.sh
+UMask=0077

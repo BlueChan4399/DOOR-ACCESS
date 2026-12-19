@@ -19,7 +19,7 @@
   </div>
   <div class="metric">
     <h2>已放行晚归通行</h2>
-    <strong>{{ metrics.opened }} <small>次</small></strong>
+    <strong>{{ metrics.opened|default('数据不可用', true) }} <small>次</small></strong>
   </div>
   <div class="metric{% if metrics.anomalies.pending %} metric-attention{% endif %}">
     <div class="metric-heading">
@@ -73,6 +73,19 @@
   </section>
 </div>
 
+{% if cloud %}
+{% for period in periods %}
+<section class="panel">
+  <div class="section-heading"><h2>{{ period.label }}频繁晚归学生</h2><span>{{ period.start }} 至 {{ period.end }} · ≥ {{ period.threshold }} 次</span></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>学号 / 姓名</th><th>楼栋 / 宿舍</th><th>学院</th><th>班级</th><th>晚归次数</th></tr></thead>
+    <tbody>{% for row in period.frequent %}<tr class="frequent-row"><td>{{ row.name }} <small>{{ row.student_id }}</small></td><td>{{ row.building }} · {{ row.room }}</td><td>{{ row.department }}</td><td>{{ row.class_name }}</td><td>{{ row.late_count }}</td></tr>{% else %}<tr><td colspan="5" class="empty">该范围暂无达到阈值的学生</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endfor %}
+{% endif %}
+
+{% if not cloud %}
 <section class="panel">
   <div class="section-heading"><h2>近期通行</h2><a href="{{ url_for('access_log', first=day, last=day) }}">查看流水</a></div>
   {% with rows=recent %}{% include 'commands_table.html' %}{% endwith %}
@@ -95,5 +108,6 @@
     {% endfor %}
   </ul>
 </section>
+{% endif %}
 {% endif %}
 {% endblock %}

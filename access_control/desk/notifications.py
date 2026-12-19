@@ -95,15 +95,22 @@ class Notifications:
 
     def _send_kind(self, kind, period, start, end, threshold, label):
         sent = []
-        for account in self.people.accounts():
-            if account["role"] != "counselor":
-                continue
-            if self._already_done(kind, period, account["username"]):
-                continue
+        pending = []
+        # Mail recipients and their statistics must describe the same committed snapshot.
+        # Release the SQLite read transaction before SMTP or notification-log writes.
+        with self.db.read_snapshot():
+            for account in self.people.accounts():
+                if account["role"] != "counselor":
+                    continue
+                if self._already_done(kind, period, account["username"]):
+                    continue
+                rows = (self.reports.late_students(account, start, end, threshold)
+                        if account.get("email") else [])
+                pending.append((account, rows))
+        for account, rows in pending:
             if not account.get("email"):
                 self._log(kind, period, account["username"], "no_email", "账号未设置邮箱")
                 continue
-            rows = self.reports.late_students(account, start, end, threshold)
             if not rows:
                 self._log(kind, period, account["username"], "skipped", "本期无达到阈值的学生")
                 continue

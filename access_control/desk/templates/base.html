@@ -74,6 +74,16 @@
   {% for level, message in get_flashed_messages(with_categories=true) %}
     <p class="notice {{ level }}" role="status">{{ message }}</p>
   {% endfor %}
+  {% if cloud and sync %}
+  <section class="notice {{ sync.level }}" role="status">
+    <strong>{{ sync.label }}</strong> · 云端历史数据
+    {% if sync.cutoff is not none %}
+    <span> · 最近成功同步{% if sync.legacy %}（旧版导出时间）{% endif %} {{ sync.received|full_stamp }} · 距今 {{ sync.age }} 分钟</span>
+    <span> · 数据统计截止 {{ sync.cutoff|full_stamp }}（北京时间）</span>
+    {% else %}<span> · 最近成功同步和统计截止时间未知</span>{% endif %}
+  </section>
+  <p class="notice info">云端仅提供查询。人脸录入、RFID 绑定、人员修改、宿管补录、账号管理和硬件操作请前往开发板本地后台。</p>
+  {% endif %}
   {% block content %}{% endblock %}
 </main>
 {% if g.account %}
