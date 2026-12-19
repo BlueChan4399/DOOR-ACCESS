@@ -81,6 +81,15 @@ def import_snapshot(path, data, clock=time.time):
                 db.rollback()
                 return False
 
+        # Board records are append-only (students can be disabled). A reset or
+        # incomplete source database must never erase the last working mirror.
+        incoming_students = {row["id"] for row in data["students"]}
+        incoming_nights = {(row["student_id"], row["night"]) for row in data["registrations"]}
+        existing_students = {row[0] for row in db.execute("SELECT id FROM students")}
+        existing_nights = set(db.execute("SELECT student_id, night FROM registrations"))
+        if existing_students - incoming_students or existing_nights - incoming_nights:
+            raise ValueError("Snapshot would remove synchronized students or registration history")
+
         # The live mail DB has WAL enabled by Database.initialize.
         # All business data and both timestamps change in the same transaction.
         db.execute("DELETE FROM registrations")

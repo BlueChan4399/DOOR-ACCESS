@@ -179,7 +179,7 @@ class CloudAdminTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT password_hash FROM accounts").fetchone()[0], "!")
         bad = copy.deepcopy(newer)
         bad["exported_at"] += 1
-        bad["registrations"][0]["student_id"] = "MISSING"
+        bad["registrations"].append(dict(bad["registrations"][0], id=9999, student_id="MISSING"))
         with self.assertRaises(sqlite3.IntegrityError):
             import_snapshot(self.cloud.path, bad, lambda: NOW + 11)
         with self.assertRaises(ValueError):
@@ -188,6 +188,21 @@ class CloudAdminTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM registrations").fetchone()[0], 18)
             self.assertEqual(float(db.execute("SELECT value FROM metadata WHERE key='mail_sync_exported_at'").fetchone()[0]), NOW + 10)
         self.assertEqual(self.runtime.people.login("advisor", PASSWORD)["role"], "counselor")
+
+        # A board reset or partial snapshot cannot erase already synchronized history.
+        for empty in (True, False):
+            incomplete = copy.deepcopy(newer)
+            incomplete["exported_at"] += 2
+            if empty:
+                incomplete.update(students=[], accounts=[], registrations=[])
+            else:
+                incomplete["registrations"] = incomplete["registrations"][1:]
+            with self.assertRaisesRegex(ValueError, "remove synchronized"):
+                import_snapshot(self.cloud.path, incomplete, lambda: NOW + 12)
+        with self.cloud.connection() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM students").fetchone()[0], 3)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM registrations").fetchone()[0], 18)
+            self.assertEqual(float(db.execute("SELECT value FROM metadata WHERE key='mail_sync_exported_at'").fetchone()[0]), NOW + 10)
 
     def test_password_reset_and_invalid_scopes(self):
         client = self.login("advisor", "counselor")
