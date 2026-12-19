@@ -112,6 +112,10 @@ chip = "gpio1"
 line = 1  # IO1 default GPIO1_A1, check the board variant
 active_low = true
 
+[signals.beep]
+enabled = false  # success: one beep; failure: spoken prompt; played with aplay
+command = "aplay"
+
 [signals.buzzer]
 enabled = false
 chip = "gpio3"

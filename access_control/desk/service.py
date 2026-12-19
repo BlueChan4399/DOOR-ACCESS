@@ -21,6 +21,15 @@ class Service:
             (now, self.nights.report_day(now), kind, student, cycle, detail, int(anomaly)),
         ).lastrowid
 
+    def student_name(self, method, credential):
+        """Name for the greeting; call only after identify() accepted the credential."""
+        column, value = ("card", credential) if method == "rfid" else ("id", credential)
+        if method == "face":
+            value = credential[0]
+        with self.db.connection() as db:
+            row = db.execute(f"SELECT name FROM students WHERE {column} = ?", (value,)).fetchone()
+        return row["name"] if row else ""
+
     def identify(self, method, credential):
         """Authenticate a card ID or the current face template matched by the camera."""
         now = self.clock()

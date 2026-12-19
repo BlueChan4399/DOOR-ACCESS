@@ -4,6 +4,7 @@ import logging
 from threading import Event, Thread
 
 from .actuator.controller import Controller, Signals
+from .actuator.voice import Beeper
 from .demo import ModelRig
 from .desk.database import Database
 from .desk.people import People
@@ -42,6 +43,7 @@ class Runtime:
         self.beams = BeamWatch(config.sensors, self.state, self.service)
         self.actuator = Controller(config.servo, self.state, self.service, self.rig, self.bridge)
         self.signals = Signals(config.signals, self.state, self.service)
+        self.beeper = Beeper(config.signals.get("beep", {}))
         self.stopped = Event()
         self.bridge_stopped = Event()
         self.threads = []
@@ -52,10 +54,15 @@ class Runtime:
             driver = self.state.snapshot()["devices"].get("servo", {}).get("status")
             if driver in ("online", "simulated"):
                 self.state.notice("识别成功，已记录，请稍候", "ok")
+                name = self.service.student_name(method, credential)
+                self.state.greet(name)
+                self.beeper.beep()
             else:
                 self.state.notice("身份已记录，舵机未就绪", "warn")
         elif result == "denied":
-            self.state.notice("识别未通过，请联系值班员", "warn")
+            self.state.greet("")
+            self.state.notice("匹配失败，请重试！", "warn")
+            self.beeper.fail()
         return result
 
     def start(self):
