@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 
 from ..state import Door
-from .policy import NightWindow
+from .policy import NightWindow, building_key
 
 
 class Service:
@@ -11,8 +11,14 @@ class Service:
         self.db = database
         self.config = config
         self.policy = config.policy
+        self.site_building = building_key(self.policy.get("site_building"))
         self.nights = NightWindow(self.policy)
         self.clock = clock
+
+    def _resident_of_site(self, building):
+        if self.config.demo:
+            return True
+        return bool(self.site_building) and building_key(building) == self.site_building
 
     def event(self, db, now, kind, *, student=None, cycle=None, detail="", anomaly=False):
         return db.execute(
@@ -31,24 +37,24 @@ class Service:
         return row["name"] if row else ""
 
     def identify(self, method, credential):
-        """Authenticate a card ID or the current face template matched by the camera."""
+        """Check the credential and building before registering or authorizing entry."""
         now = self.clock()
         current = self.nights.current(now)
         with self.db.connection(write=True) as db:
             if method == "rfid":
                 student = db.execute(
-                    "SELECT id FROM students WHERE enabled = 1 AND card = ?", (credential,),
+                    "SELECT id, building FROM students WHERE enabled = 1 AND card = ?", (credential,),
                 ).fetchone()
             elif method == "face":
                 student_id, matched_template = credential
                 student = db.execute(
-                    """SELECT s.id FROM students s JOIN face_samples f ON f.student_id = s.id
+                    """SELECT s.id, s.building FROM students s JOIN face_samples f ON f.student_id = s.id
                        WHERE s.enabled = 1 AND s.id = ? AND f.vector = ? LIMIT 1""",
                     (student_id, matched_template),
                 ).fetchone()
             elif method == "demo_face" and self.config.demo:
                 student = db.execute(
-                    "SELECT id FROM students WHERE enabled = 1 AND id = ?", (credential,),
+                    "SELECT id, building FROM students WHERE enabled = 1 AND id = ?", (credential,),
                 ).fetchone()
             else:
                 raise ValueError("无法处理该识别来源")
@@ -56,6 +62,9 @@ class Service:
                 self.event(db, now, "auth_denied", detail=method, anomaly=True)
                 return "denied"
             student_id = student["id"]
+            if not self._resident_of_site(student["building"]):
+                self.event(db, now, "auth_denied", student=student_id, detail=method, anomaly=True)
+                return "building_denied"
             recent = db.execute(
                 """SELECT 1 FROM events WHERE student_id = ? AND kind = 'auth_ok'
                    AND at > ? LIMIT 1""", (student_id, now - 4),
@@ -128,14 +137,20 @@ class Service:
         holdoff = min(2, self.policy["door_confirm_seconds"])
         with self.db.connection(write=True) as db:
             command = db.execute(
-                """SELECT c.id, s.enabled FROM commands c JOIN students s ON s.id = c.student_id
+                """SELECT c.id, s.enabled, s.building FROM commands c JOIN students s ON s.id = c.student_id
                    WHERE c.status = 'queued' AND c.expires_at > ? ORDER BY c.id LIMIT 1""", (now,),
             ).fetchone()
             if command is None:
                 return None
             command_id = command["id"]
-            if not command["enabled"] or door.position == "unknown":
-                detail = "人员已停用" if not command["enabled"] else "门磁状态未就绪"
+            detail = ""
+            if not command["enabled"]:
+                detail = "人员已停用"
+            elif not self._resident_of_site(command["building"]):
+                detail = "人员不属于本楼"
+            elif door.position == "unknown":
+                detail = "门磁状态未就绪"
+            if detail:
                 db.execute(
                     "UPDATE commands SET status = 'rejected', detail = ?, finished_at = ? WHERE id = ?",
                     (detail, now, command_id),

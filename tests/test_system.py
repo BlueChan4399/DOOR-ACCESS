@@ -2,6 +2,7 @@ import os
 import pty
 import re
 import select
+import subprocess
 import tempfile
 import time
 import unittest
@@ -13,7 +14,9 @@ from threading import Event, Thread
 from unittest.mock import Mock, patch
 
 from access_control.actuator.servo import LinuxPWM, PCA9685
+from access_control.actuator.voice import MATCH_FAILED, Beeper
 from access_control.desk.policy import NightWindow, SHANGHAI
+from access_control.desk.service import Service
 from access_control.desk.web import create_app
 from access_control.identity.face import StableMatch
 from access_control.identity.rc522 import Rc522, crc_a
@@ -24,6 +27,106 @@ from access_control.settings import load_config
 from access_control.state import Door, State
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class VoiceTests(unittest.TestCase):
+    def test_playback_finishes_current_prompt_and_retries_player_failure(self):
+        beeper = Beeper({"enabled": True})
+        stop = Event()
+        first_started = Event()
+        finish_first = Event()
+        played_second = Event()
+        calls = []
+
+        def play(command, *, input, **_options):
+            calls.append(input)
+            if len(calls) == 1:
+                first_started.set()
+                if not finish_first.wait(3):
+                    raise AssertionError("First prompt never released")
+            elif len(calls) == 2:
+                raise subprocess.CalledProcessError(1, command, stderr=b"audio device busy")
+            else:
+                played_second.set()
+
+        with patch("access_control.actuator.voice.subprocess.run", side_effect=play):
+            with self.assertLogs("access_control.actuator.voice", level="WARNING") as logs:
+                worker = Thread(target=beeper.run, args=(stop,), daemon=True)
+                worker.start()
+                try:
+                    beeper.fail()
+                    self.assertTrue(first_started.wait(3))
+                    beeper.beep()
+                    self.assertEqual(len(calls), 1)
+                    finish_first.set()
+                    self.assertTrue(played_second.wait(3))
+                finally:
+                    finish_first.set()
+                    stop.set()
+                    worker.join(1)
+        self.assertEqual(calls, [MATCH_FAILED.read_bytes(), beeper.sound, beeper.sound])
+        self.assertIn("audio device busy", logs.output[0])
+
+
+class BuildingAccessTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        config = load_config(ROOT / "config" / "board.toml")
+        self.runtime = Runtime(replace(
+            config, data_dir=Path(directory.name), policy={**config.policy, "site_building": "学9楼"},
+        ))
+        self.service = self.runtime.service
+        self.now = datetime(2026, 12, 2, 1, 15, tzinfo=SHANGHAI).timestamp()
+        self.service.clock = lambda: self.now
+        self.local_resident = {
+            "name": "本楼测试住户", "building": "学九楼", "room": "207",
+            "department": "测试组", "card": "90000001",
+        }
+        self.runtime.people.save_student("S9", self.local_resident, "test", create=True)
+        self.runtime.people.save_student("S8", {
+            **self.local_resident, "name": "外楼测试住户", "building": "学8楼", "card": "80000001",
+        }, "test", create=True)
+        self.local_sample, self.other_sample = bytes([9]) * 512, bytes([8]) * 512
+        self.runtime.people.replace_face("S9", [self.local_sample], "test")
+        self.runtime.people.replace_face("S8", [self.other_sample], "test")
+
+    def test_other_building_is_denied_for_card_and_face(self):
+        self.assertEqual(self.runtime.identify("rfid", "80000001"), "building_denied")
+        self.assertEqual(self.runtime.identify("face", ("S8", self.other_sample)), "building_denied")
+        self.assertEqual(self.runtime.state.snapshot()["message"], "仅限学9楼\n住户通行")
+        with self.runtime.db.connection() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM commands").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM registrations").fetchone()[0], 0)
+            self.assertEqual(
+                [row["detail"] for row in db.execute(
+                    "SELECT detail FROM events WHERE kind = 'auth_denied' AND student_id = 'S8' ORDER BY id"
+                )], ["rfid", "face"],
+            )
+
+    def test_local_building_alias_allows_card_and_face(self):
+        self.assertEqual(self.service.identify("rfid", "90000001"), "queued")
+        opened = self.service.claim(Door("disabled"), can_move=True)
+        self.assertIsNotNone(opened)
+        self.service.finish(opened, success=True)
+        self.now += 5
+        self.assertEqual(self.service.identify("face", ("S9", self.local_sample)), "queued")
+        self.assertIsNotNone(self.service.claim(Door("disabled"), can_move=True))
+
+    def test_reassigned_resident_cannot_use_queued_command(self):
+        self.assertEqual(self.service.identify("rfid", "90000001"), "queued")
+        self.runtime.people.save_student("S9", {**self.local_resident, "building": "学八楼"}, "test")
+        self.assertIsNone(self.service.claim(Door("disabled"), can_move=True))
+        with self.runtime.db.connection() as db:
+            command = db.execute("SELECT status, accepted_at FROM commands").fetchone()
+            self.assertEqual((command["status"], command["accepted_at"]), ("rejected", None))
+
+    def test_board_without_a_site_building_denies_entry(self):
+        config = self.runtime.config
+        policy = {key: value for key, value in config.policy.items() if key != "site_building"}
+        service = Service(self.runtime.db, replace(config, policy=policy), clock=lambda: self.now)
+        self.assertEqual(service.identify("rfid", "90000001"), "building_denied")
+        self.assertIsNone(service.claim(Door("disabled"), can_move=True))
 
 
 class SystemTests(unittest.TestCase):
@@ -163,9 +266,21 @@ class SystemTests(unittest.TestCase):
         self.assertEqual(door("127.0.0.1")["message"], "您好，演*甲！")
         self.assertNotIn("演示甲", door("192.168.31.20")["message"])
         self.runtime.identify("rfid", "00000000")
-        self.assertEqual(door("127.0.0.1")["message"], "匹配失败，请重试！")
+        self.assertEqual(door("127.0.0.1")["message"], "匹配失败\n请重试")
         self.runtime.beeper.beep.assert_called_once()
         self.runtime.beeper.fail.assert_called_once()
+
+    def test_door_preview_only_shows_the_relevant_prompt(self):
+        self.runtime.config = replace(
+            self.runtime.config, mode="board", camera={"enabled": True, "preview_enabled": True},
+        )
+        client = create_app(self.runtime, "test-key").test_client()
+        self.runtime.face.feedback = "empty"
+        status = client.get("/api/door", base_url="http://127.0.0.1").get_json()
+        self.assertEqual((status["message"], status["hint"]), ("请面向摄像头", ""))
+        self.runtime.face.feedback = "failed"
+        failed = client.get("/api/door", base_url="http://127.0.0.1").get_json()
+        self.assertEqual(failed["message"], "匹配失败\n请重试")
 
     def test_masked_name(self):
         from access_control.desk.web import masked_name

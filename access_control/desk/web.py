@@ -13,8 +13,9 @@ from threading import Lock
 
 from flask import Flask, Response, abort, flash, g, redirect, render_template, request, session, url_for
 
-from .policy import UserError, local_stamp
-from .reports import CAMPUS_DEPARTMENTS, DORM_BUILDINGS, EVENT_LABELS
+from ..state import MATCH_FAILED_MESSAGE
+from .policy import DORM_BUILDINGS, UserError, local_stamp
+from .reports import CAMPUS_DEPARTMENTS, EVENT_LABELS
 
 METHOD = {"face": "人脸", "demo_face": "演示人脸", "rfid": "刷卡", "staff": "宿管补录"}
 KIND = {"auto": "自动登记", "manual": "宿管补录"}
@@ -54,7 +55,7 @@ FACE_PROMPTS = {
     "multiple": "请逐人验证",
     "checking": "正在识别",
     "success": "识别成功",
-    "failed": "识别未通过",
+    "failed": MATCH_FAILED_MESSAGE,
     "retry": "即将重试",
     "leave": "请先离开镜头",
     "enroll": "正在录入人脸",
@@ -63,14 +64,13 @@ FACE_PROMPTS = {
 
 
 FACE_HINTS = {
-    "empty": "也可以刷卡验证",
     "still": "请正视摄像头",
     "near": "请正视摄像头",
     "pose": "请将头摆正，双眼平视镜头",
     "multiple": "请单人入镜，正视摄像头",
     "checking": "请保持不动，稍候片刻",
     "success": "人脸验证通过",
-    "failed": "请重试或刷卡",
+    "failed": "请面向摄像头",
     "retry": "请正视摄像头或刷卡",
     "leave": "下一位请稍候",
     "enroll": "请轻微转头",
@@ -286,7 +286,7 @@ def create_app(runtime, secret):
                 hint = {
                     "near": "请靠近并正视摄像头",
                     "multiple": "请逐人正视摄像头",
-                    "failed": "识别未通过，请重试或刷卡",
+                    "failed": FACE_HINTS["failed"],
                     "success": "人脸验证通过",
                 }.get(face, prompt)
         return {"door": status["door"], "door_label": door_label, "message": message,

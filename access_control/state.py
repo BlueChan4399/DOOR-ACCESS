@@ -5,6 +5,9 @@ from dataclasses import dataclass
 from threading import Lock
 
 
+MATCH_FAILED_MESSAGE = "匹配失败\n请重试"
+
+
 @dataclass(frozen=True)
 class Door:
     position: str

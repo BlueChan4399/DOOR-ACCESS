@@ -6,8 +6,8 @@ import math
 import struct
 import subprocess
 import wave
-from threading import Thread
 from pathlib import Path
+from queue import Empty, Queue
 
 LOG = logging.getLogger(__name__)
 MATCH_FAILED = Path(__file__).with_name("match_failed.wav")
@@ -36,36 +36,48 @@ class Beeper:
         self.command = settings.get("command", "aplay")
         self.sound = tone()
         self.face_sound = tone(seconds=0.22, lead=0.4, tail=0.15)
-        self.process = None
+        self.pending = Queue()
 
     def beep(self, face=False):
-        self._play(self.face_sound if face else self.sound)
+        if self.enabled:
+            self.pending.put(self.face_sound if face else self.sound)
 
     def fail(self):
-        self._play(MATCH_FAILED.read_bytes())
+        if self.enabled:
+            self.pending.put(MATCH_FAILED)
 
-    def _play(self, sound):
+    def run(self, stop):
         if not self.enabled:
             return
-        try:
-            # A newer result replaces a sound that is still playing.
-            if self.process is not None and self.process.poll() is None:
-                self.process.kill()
-                self.process.wait()
-            self.process = subprocess.Popen(
-                [self.command, "-q"], stdin=subprocess.PIPE,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
-            # The spoken clip is larger than the pipe buffer: feed it from a thread
-            # so the card/face handler is never blocked while it plays.
-            Thread(target=self._feed, args=(self.process, sound), daemon=True).start()
-        except OSError as exc:
-            LOG.warning("提示音播放失败：%s", exc)
+        while not stop.is_set():
+            try:
+                sound = self.pending.get(timeout=0.2)
+            except Empty:
+                continue
+            self._play(sound, stop)
 
-    @staticmethod
-    def _feed(process, sound):
+    def _play(self, sound, stop):
+        if stop.is_set():
+            return
         try:
-            process.stdin.write(sound)
-            process.stdin.close()
-        except (OSError, ValueError):
-            pass  # replaced by a newer sound, or aplay exited
+            if isinstance(sound, Path):
+                sound = sound.read_bytes()
+        except OSError as exc:
+            LOG.warning("无法读取语音提示文件：%s", exc)
+            return
+
+        # Finish the current clip before opening the audio device for the next one.
+        for attempt in range(2):
+            try:
+                subprocess.run(
+                    [self.command, "-q"], input=sound, timeout=6, check=True,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                )
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+                detail = (exc.stderr or b"").decode(errors="replace").strip()
+                LOG.warning("提示音播放失败：%s", detail or exc)
+                if attempt == 0 and not stop.wait(0.25):
+                    continue
+            except OSError as exc:
+                LOG.warning("无法启动提示音播放器：%s", exc)
+            break
