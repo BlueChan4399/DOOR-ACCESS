@@ -99,7 +99,7 @@ def load_config(filename) -> Config:
         "enabled": False, "smtp_host": "", "smtp_port": 587,
         "smtp_username": "", "smtp_password": "", "smtp_security": "starttls",
         "from_address": "", "weekly_day": "sunday", "weekly_time": "20:00",
-        "monthly_time": "20:00", "weekly_threshold": 3, "monthly_threshold": 15,
+        "monthly_time": "20:00", "weekly_threshold": 3, "monthly_threshold": 6,
         **raw.get("email", {}),
     }
     if email["smtp_security"] not in ("starttls", "ssl", "none"):

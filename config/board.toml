@@ -139,4 +139,4 @@ weekly_day = "sunday"       # monday–sunday 或 0–6
 weekly_time = "20:00"
 monthly_time = "20:00"
 weekly_threshold = 3
-monthly_threshold = 15
+monthly_threshold = 6
