@@ -74,6 +74,20 @@
 </div>
 
 {% if cloud %}
+{% if g.account.role == 'admin' %}
+<section class="panel">
+  <form method="post" action="{{ url_for('manual_report') }}" class="filters">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input type="hidden" name="day" value="{{ day }}">
+    <label>收件学院<select name="department" required>
+      <option value="">请选择学院</option>
+      {% for department in mail_departments %}<option>{{ department }}</option>{% endfor %}
+    </select></label>
+    <button name="kind" value="weekly">手动发送周报</button>
+    <button name="kind" value="monthly">手动发送月报</button>
+  </form>
+</section>
+{% endif %}
 {% for period in periods %}
 <section class="panel">
   <div class="section-heading"><h2>{{ period.label }}频繁晚归学生</h2><span>{{ period.start }} 至 {{ period.end }} · ≥ {{ period.threshold }} 次</span></div>

@@ -172,7 +172,8 @@ def create_app(runtime, secret):
         if cloud:
             read_allowed = request.method in ("GET", "HEAD") and request.endpoint in cloud_reads
             auth_allowed = request.method == "POST" and request.endpoint in ("login", "logout")
-            if not (read_allowed or auth_allowed):
+            mail_allowed = request.method == "POST" and request.endpoint == "manual_report"
+            if not (read_allowed or auth_allowed or mail_allowed):
                 abort(403)
         username = session.get("username")
         if username:
@@ -324,6 +325,51 @@ def create_app(runtime, secret):
                 "level": level, "hint": hint, "face": face, "late": bool(service.nights.current(service.clock())),
                 "time": local_stamp(service.clock()).strftime("%H:%M:%S")}
 
+    if cloud:
+        @app.post("/admin/manual-report")
+        @staff("admin")
+        def manual_report():
+            from ..manual_mail import request_report
+
+            if "confirm" not in request.form:
+                kind = request.form.get("kind")
+                department = request.form.get("department")
+                try:
+                    day = date.fromisoformat(request.form.get("day", ""))
+                except ValueError:
+                    abort(400)
+                if (kind not in ("weekly", "monthly") or not 2000 <= day.year <= 2100
+                        or not department or department not in reports.scoped_departments(g.account)):
+                    abort(400)
+                email = runtime.config.email
+                periods = reports.periods(g.account, day.isoformat(), email["weekly_threshold"],
+                                          email["monthly_threshold"])
+                period = periods[0 if kind == "weekly" else 1]
+                job = dict(kind=kind, day=day.isoformat(), department=department,
+                           threshold=period["threshold"])
+                token = secrets.token_urlsafe(24)
+                session["manual_report"] = (token, time.time(), job)
+                return render_template("confirm_report.html", job=job, period=period, token=token)
+
+            pending = session.pop("manual_report", None)
+            if not pending or pending[0] != request.form["confirm"] or time.time() - pending[1] > 300:
+                abort(400)
+            job = pending[2]
+            label = "周报" if job["kind"] == "weekly" else "月报"
+            try:
+                result = request_report(job)
+                if "error" in result:
+                    flash(result["error"], "warn")
+                elif not any(result.values()):
+                    flash("没有符合条件的辅导员或达标学生，未发送。", "warn")
+                else:
+                    flash(f"{job['department']}{label}：成功 {result['sent']} 封，"
+                          f"失败 {result['failed']} 封，未设置邮箱 {result['no_email']} 人。",
+                          "warn" if result["failed"] or result["no_email"] else "ok")
+            except (OSError, ValueError, KeyError):
+                flash("邮件服务不可用或响应超时，结果未确认，请核对后再试。", "warn")
+            return redirect(url_for("dashboard", day=job["day"]))
+
     @app.get("/admin")
     @staff()
     def dashboard():
@@ -336,6 +382,8 @@ def create_app(runtime, secret):
             periods = reports.periods(g.account, day, runtime.config.email["weekly_threshold"],
                                       runtime.config.email["monthly_threshold"])
             return render_template("dashboard.html", day=day, metrics=metrics, periods=periods,
+                                   mail_departments=(reports.scoped_departments(g.account)
+                                                     if g.account["role"] == "admin" else []),
                                    devices={}, gate_status="offline", gate_label="云端查询模式")
         snapshot = runtime.state.snapshot()
         devices = {

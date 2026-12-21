@@ -24,6 +24,7 @@ from access_control.desk.people import People
 from access_control.desk.policy import SHANGHAI, UserError
 from access_control.desk.reports import Reports
 from access_control.desk.web import create_app
+from access_control.manual_mail import Dispatcher, request_report
 from access_control.settings import load_config
 from sync.sync_export import export_snapshot
 from sync.sync_import import import_snapshot
@@ -333,6 +334,81 @@ class CloudAdminTests(unittest.TestCase):
         self.assertNotIn("后来同步", body)
         with self.cloud.connection() as db:
             self.assertEqual(db.execute("SELECT status FROM notification_log").fetchone()[0], "sent")
+
+    def test_manual_report_confirmation_and_access(self):
+        route = "/admin/manual-report"
+        for user, role in (("dorm", "manager"), ("advisor", "counselor")):
+            client = self.login(user, role)
+            self.assertNotIn("手动发送", client.get("/admin").text)
+            with client.session_transaction() as sess:
+                csrf = sess["csrf"]
+            self.assertEqual(client.post(route, data={"csrf": csrf}).status_code, 403)
+        client = self.login("rootadmin", "admin")
+        self.assertIn("手动发送周报", client.get("/admin").text)
+        with client.session_transaction() as sess:
+            csrf = sess["csrf"]
+        data = dict(kind="weekly", department="测试学院", day=LAST, csrf=csrf)
+        with patch("access_control.manual_mail.request_report") as send:
+            for change in (dict(csrf="bad"), dict(kind="custom"), dict(day="bad"),
+                           dict(department="全部"), dict(confirm="bad")):
+                self.assertEqual(client.post(route, data={**data, **change}).status_code, 400)
+            page = client.post(route, data=data)
+            self.assertIn("确认发送周报", page.text)
+            token = re.search('name="confirm" value="([^"]+)"', page.text).group(1)
+            send.assert_not_called()
+            send.return_value = dict(sent=1, failed=0, no_email=0)
+            confirm = dict(csrf=csrf, confirm=token, department="另一学院")
+            self.assertIn("成功 1 封", client.post(route, data=confirm, follow_redirects=True).text)
+            self.assertEqual(client.post(route, data=confirm).status_code, 400)
+            send.assert_called_once_with(dict(kind="weekly", department="测试学院", day=LAST, threshold=3))
+
+    def test_manual_report_socket_and_timeout(self):
+        job = dict(kind="monthly", day=LAST, department="测试学院", threshold=15)
+        with patch("socket.socket") as connect, patch("socket.AF_UNIX", 1, create=True):
+            sock = connect.return_value.__enter__.return_value
+            stream = sock.makefile.return_value.__enter__.return_value
+            stream.readline.return_value = b'{"sent":1,"failed":0,"no_email":0}'
+            self.assertEqual(request_report(job)["sent"], 1)
+            self.assertEqual(json.loads(sock.sendall.call_args.args[0]), job)
+        client = self.login("rootadmin", "admin")
+        client.get("/admin")
+        with client.session_transaction() as sess:
+            csrf = sess["csrf"]
+        route = "/admin/manual-report"
+        page = client.post(route, data=dict(csrf=csrf, **job))
+        self.assertIn("确认发送月报", page.text)
+        token = re.search('name="confirm" value="([^"]+)"', page.text).group(1)
+        with patch("access_control.manual_mail.request_report", side_effect=TimeoutError):
+            result = client.post(route, data=dict(csrf=csrf, confirm=token), follow_redirects=True)
+            self.assertIn("结果未确认", result.text)
+
+    def test_manual_mail_scope_dedup_and_schedule_isolation(self):
+        with self.cloud.connection(write=True) as db:
+            db.execute("UPDATE accounts SET scope_departments=?, scope_classes='[]' WHERE username='advisor'",
+                       (json.dumps(["测试学院", "另一学院"]),))
+            db.execute("""INSERT INTO registrations(student_id,night,note,method,kind,created_at)
+                          SELECT 'FAKE-B',night,note,method,kind,created_at FROM registrations
+                          WHERE student_id='FAKE-A' AND night < ?""", (LAST,))
+            db.execute("""INSERT INTO notification_log(kind,period,account,status,sent_at)
+                          VALUES ('monthly','2026-12','advisor','sent',?)""", (NOW,))
+        service = SimpleNamespace(db=self.runtime.db, clock=lambda: NOW, policy={})
+        mail = Notifications(dict(self.config.email, enabled=True), People(service), Reports(service), service)
+        dispatcher = Dispatcher(mail)
+        job = dict(kind="monthly", day=LAST, department="测试学院", threshold=mail.config["monthly_threshold"])
+        with patch.object(mail, "_send") as send:
+            with self.assertRaises(ValueError):
+                dispatcher.dispatch(dict(job, recipient="extra@example.invalid"))
+            self.assertIn("error", dispatcher.dispatch(dict(job, threshold=99)))
+            self.assertEqual(dispatcher.dispatch(job)["sent"], 1)
+            self.assertIn("error", dispatcher.dispatch(dict(job, day=FIRST)))
+            send.assert_called_once()
+            self.assertIn("虚拟甲", send.call_args.args[2])
+            self.assertNotIn("虚拟乙", send.call_args.args[2])
+            send.side_effect = OSError("mock failure")
+            self.assertEqual(dispatcher.dispatch(dict(job, kind="weekly", threshold=3))["failed"], 1)
+        with self.cloud.connection() as db:
+            self.assertEqual([tuple(r) for r in db.execute("SELECT kind,period,status FROM notification_log")],
+                             [("monthly", "2026-12", "sent")])
 
     def test_disabled_counselor_is_not_emailed(self):
         with self.cloud.connection(write=True) as db:

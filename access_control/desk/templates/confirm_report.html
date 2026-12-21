@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}确认发送 · 宿舍门禁{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>确认发送{{ '周报' if job.kind == 'weekly' else '月报' }}？</h1>
+  <p>{{ job.department }} · {{ period.start }} 至 {{ period.end }} · ≥ {{ job.threshold }} 次</p>
+  <p>仅向该学院有达标学生的辅导员发送各自权限范围内的名单。定时邮件仍会照常发送。</p>
+  <form method="post" action="{{ url_for('manual_report') }}" id="confirm-report">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input type="hidden" name="confirm" value="{{ token }}">
+    <button class="primary">确认发送</button>
+    <a href="{{ url_for('dashboard', day=job.day) }}">取消</a>
+  </form>
+</section>
+<script defer src="{{ url_for('static', filename='confirm-report.js') }}"></script>
+{% endblock %}
