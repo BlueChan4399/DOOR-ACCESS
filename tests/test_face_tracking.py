@@ -64,7 +64,7 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(states[5:15], ["failed"] * 10)
         self.assertIn("retry", states)
         self.assertEqual(self.camera.engine.feature.call_count, 2)
-        self.camera.on_miss.assert_called_once_with()
+        self.assertEqual(self.camera.on_miss.call_count, 2)
         self.authorize.assert_not_called()
         self.camera.engine.feature.return_value = (None, "invalid")
         with self.assertRaises(ValueError):

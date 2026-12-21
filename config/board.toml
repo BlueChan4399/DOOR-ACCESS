@@ -8,6 +8,7 @@ port = 8000
 secure_cookie = false
 
 [policy]
+# 实物门禁仅给本楼启用的住户开门。在 local.toml 填写设备实际所在楼栋。
 site_building = "模型楼"
 late_start = "00:00"
 late_end = "06:00"
@@ -138,4 +139,4 @@ weekly_day = "sunday"       # monday–sunday 或 0–6
 weekly_time = "20:00"
 monthly_time = "20:00"
 weekly_threshold = 3
-monthly_threshold = 15
+monthly_threshold = 6

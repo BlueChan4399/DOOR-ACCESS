@@ -63,6 +63,8 @@ def load_config(filename) -> Config:
         "door_confirm_seconds": 15, "door_reminder_seconds": 30,
         "door_alarm_seconds": 120, **raw.get("policy", {}),
     }
+    if not isinstance(policy.get("site_building", ""), str):
+        raise ValueError("policy.site_building 应为楼栋名称")
     for name in ("late_start", "late_end"):
         if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", policy[name]):
             raise ValueError(f"policy.{name} 应为 HH:MM")
@@ -101,7 +103,7 @@ def load_config(filename) -> Config:
         "enabled": False, "smtp_host": "", "smtp_port": 587,
         "smtp_username": "", "smtp_password": "", "smtp_security": "starttls",
         "from_address": "", "weekly_day": "sunday", "weekly_time": "20:00",
-        "monthly_time": "20:00", "weekly_threshold": 3, "monthly_threshold": 15,
+        "monthly_time": "20:00", "weekly_threshold": 3, "monthly_threshold": 6,
         **raw.get("email", {}),
     }
     if email["smtp_security"] not in ("starttls", "ssl", "none"):

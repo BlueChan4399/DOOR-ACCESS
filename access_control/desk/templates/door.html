@@ -16,9 +16,11 @@
     {% else %}
     <div class="door-symbol" aria-hidden="true"><span></span></div>
     {% endif %}
-    <p class="kiosk-door" id="door-position">{{ status.door_label }}</p>
-    <h1 id="door-message" data-level="{{ status.level }}" aria-live="polite">{{ status.message }}</h1>
-    <p id="door-hint" data-face="{{ status.face or '' }}">{{ status.hint }}</p>
+    <div class="kiosk-status">
+      <p class="kiosk-door" id="door-position">{{ status.door_label }}</p>
+      <h1 id="door-message" data-level="{{ status.level }}" aria-live="polite">{{ status.message }}</h1>
+      <p id="door-hint" data-face="{{ status.face or '' }}">{{ status.hint }}</p>
+    </div>
   </section>
   <footer class="kiosk-bottom">
     <span id="time-mode">{{ '晚归时段 · 自动登记' if status.late else '常规通行' }}</span>

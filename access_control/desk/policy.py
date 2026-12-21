@@ -2,6 +2,17 @@ from datetime import datetime, time as daytime, timedelta, timezone
 
 SHANGHAI = timezone(timedelta(hours=8), "UTC+8")
 
+DORM_BUILDINGS = {
+    f"学{number}楼": f"学{chinese}楼"
+    for number, chinese in enumerate("一 二 三 四 五 六 七 八 九 十 十一 十二 十三 十四 十五 十六 十七 十八".split(), 1)
+}
+_BUILDING_KEYS = {legacy: label for label, legacy in DORM_BUILDINGS.items()}
+
+
+def building_key(value):
+    label = value.strip() if isinstance(value, str) else ""
+    return _BUILDING_KEYS.get(label, label)
+
 
 class UserError(ValueError):
     pass

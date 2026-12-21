@@ -16,7 +16,7 @@ from .identity.rc522 import GpioCardReader
 from .identity.rfid import CardReader
 from .identity.serial_bridge import SerialBridge
 from .sensors.passage import BeamWatch, DoorWatch
-from .state import State
+from .state import MATCH_FAILED_MESSAGE, State
 
 LOG = logging.getLogger(__name__)
 
@@ -66,15 +66,20 @@ class Runtime:
                 self.beeper.beep(face=method == "face")
             else:
                 self.state.notice("身份已记录，舵机未就绪", "warn")
-        elif result == "denied":
+        elif result in ("denied", "building_denied"):
+            message = MATCH_FAILED_MESSAGE
+            if result == "building_denied":
+                site = self.service.site_building
+                message = f"仅限{site}\n住户通行" if site else "楼栋未配置\n暂无法通行"
             self.state.greet("")
-            self.state.notice("匹配失败，请重试！", "warn")
+            self.state.notice(message, "warn")
             self.beeper.fail()
         return result
 
     def start(self):
         self.service.reconcile_after_restart()
         devices = [
+            ("audio", self.beeper.run, ()),
             ("door", self.door.run, (self.rig,)),
             ("beams", self.beams.run, (self.rig,)),
             ("actuator", self.actuator.run, ()),

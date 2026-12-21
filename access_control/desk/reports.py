@@ -2,13 +2,9 @@ from calendar import monthrange
 from datetime import date, timedelta
 
 from .database import student_in_scope
-from .policy import UserError
+from .policy import DORM_BUILDINGS, UserError
 
 
-DORM_BUILDINGS = {
-    f"学{number}楼": f"学{chinese}楼"
-    for number, chinese in enumerate("一 二 三 四 五 六 七 八 九 十 十一 十二 十三 十四 十五 十六 十七 十八".split(), 1)
-}
 _BUILDING_ALIASES = {**DORM_BUILDINGS, **{legacy: name for name, legacy in DORM_BUILDINGS.items()}}
 CAMPUS_DEPARTMENTS = (
     "教育学部",
