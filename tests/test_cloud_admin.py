@@ -22,7 +22,7 @@ from access_control.desk.database import Database
 from access_control.desk.notifications import Notifications
 from access_control.desk.people import People
 from access_control.desk.policy import SHANGHAI, UserError
-from access_control.desk.reports import Reports
+from access_control.desk.reports import CAMPUS_DEPARTMENTS, Reports
 from access_control.desk.web import create_app
 from access_control.manual_mail import Dispatcher, request_report
 from access_control.settings import load_config
@@ -334,6 +334,31 @@ class CloudAdminTests(unittest.TestCase):
         self.assertNotIn("后来同步", body)
         with self.cloud.connection() as db:
             self.assertEqual(db.execute("SELECT status FROM notification_log").fetchone()[0], "sent")
+
+    def test_all_campus_departments_and_empty_manual_report(self):
+        client = self.login("rootadmin", "admin")
+        page = client.get("/admin").text
+        for department in CAMPUS_DEPARTMENTS:
+            self.assertIn(f"<option>{department}</option>", page)
+        self.assertIn("<option>测试学院</option>", page)
+        with client.session_transaction() as sess:
+            csrf = sess["csrf"]
+        service = SimpleNamespace(db=self.runtime.db, clock=lambda: NOW, policy={})
+        mail = Notifications(dict(self.config.email, enabled=True), People(service), Reports(service), service)
+        route = "/admin/manual-report"
+        dispatcher = Dispatcher(mail)
+        with patch("access_control.manual_mail.request_report", side_effect=dispatcher.dispatch), \
+                patch.object(mail, "_send") as smtp:
+            for kind in ("weekly", "monthly"):
+                data = dict(csrf=csrf, kind=kind, department="法学院", day=LAST)
+                page = client.post(route, data=data)
+                self.assertIn("法学院", page.text)
+                token = re.search('name="confirm" value="([^"]+)"', page.text).group(1)
+                result = client.post(route, data=dict(csrf=csrf, confirm=token), follow_redirects=True)
+                self.assertIn("没有符合条件的辅导员或达标学生，未发送", result.text)
+            smtp.assert_not_called()
+            with self.assertRaises(ValueError):
+                dispatcher.dispatch(dict(kind="weekly", department="伪造学院", day=LAST, threshold=3))
 
     def test_manual_report_confirmation_and_access(self):
         route = "/admin/manual-report"

@@ -4,6 +4,39 @@
 
 Web 继续以只读方式查询，运行时隐藏 SMTP 配置。手动服务使用现有 wyt 账户和私有 Unix 套接字，不开网络监听端口。它只接受学院、日期、类型和用于核对的阈值，独立决定收件人和正文。手动服务用只读 SQLite，不读取或更新定时发送记录。仅信任该系统账号下的本地进程，勿给不受信任用户该账号的执行权限。
 
+## 已部署手动邮件时，仅更新学院选项
+
+收件学院按 `CAMPUS_DEPARTMENTS` 顺序显示，末尾追加名册中不重复的自定义学院。选项不受所选日期、晚归记录或辅导员数量限制。Web 确认和本地邮件服务使用同一份可选范围。辅导员仍只收到原有授权范围与所选学院交集中的达标学生，空名单不会调用 SMTP。
+
+已运行 PR #13 的服务器先按下文第 1、2 节上传**新包**并预检。若已拿到新包，直接上传至 `~/manual-mail-compatible.tar`。确认两项服务正在运行后，在同一 Bash 会话用以下命令替代第 3 节。请避开正在发送的手动任务。
+
+```bash
+systemctl is-active door-cloud-web
+systemctl is-active door-manual-mail
+test -f "$work/release/before/access_control/manual_mail.py"
+sudo systemctl stop door-cloud-web
+for file in manual_mail.py desk/web.py; do
+    install -m 0644 "$work/release/ready/access_control/$file" "access_control/$file"
+done
+.venv/bin/python -B -c 'import access_control.cloud_admin; from access_control.manual_mail import mail_departments'
+sudo systemctl restart door-manual-mail
+sudo systemctl start door-cloud-web
+sleep 3
+for unit in door-cloud-web door-manual-mail door-mail; do systemctl is-active "$unit"; done
+test -S /run/door-manual-mail/report.sock
+```
+
+刷新概览，选择尚无学生的学院，打开确认页后点「取消」。不要在生产环境确认发送。若仅撤销此次更新，恢复预检备份的两个文件，保留原有手动邮件功能。
+
+```bash
+sudo systemctl stop door-cloud-web
+for file in manual_mail.py desk/web.py; do
+    install -m 0644 "$work/release/before/access_control/$file" "access_control/$file"
+done
+sudo systemctl restart door-manual-mail
+sudo systemctl start door-cloud-web
+```
+
 ## 云端增量安装与错误恢复
 
 **不要把 tar 直接解压到服务目录。** 本包同时支持旧云端 `2bdb277`、主线 `7859ff3` 和旧云端误装首版 `84b1a59` 增量包后的恢复。若日志出现 `cannot import name 'MATCH_FAILED_MESSAGE'`，按下列同一流程修复。旧版从 reports 导入 DORM_BUILDINGS，新版从 policy 导入。仅补一个常量仍会留下导入冲突。

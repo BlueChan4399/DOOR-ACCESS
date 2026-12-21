@@ -77,7 +77,13 @@ def stage(bundle, live, work):
         if not path.exists() and name not in variants[rev]:
             continue
         allowed = {digest(data), variants[rev].get(name)}
+        # Allow upgrades from the original PR and both 3fd5fe5 bundle variants.
+        if name == "access_control/manual_mail.py":
+            allowed.add("eef9d2d6f6e09ad46a4c4b95e407e6ef62362dc2d789f8a91b1cce88b819e9a5")
         if name == WEB:
+            allowed.add("b8b94de3b66e94962c5e206334ebf40ae6ff24b3bd1700d25790e5f6f9c01b78")
+            if rev == OLD:
+                allowed.add("66f1a5b492b5773a8e7e3467d2d2ccaf3da8f640f9f04b370dbbd904bc100d6b")
             # The first archive installed BASE.web even on OLD.
             allowed.add(digest((bundle / (BASE + ".web")).read_bytes()))
             if rev == OLD:  # Previously distributed web-cloud-2bdb277.py hotfix.

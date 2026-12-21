@@ -326,6 +326,8 @@ def create_app(runtime, secret):
                 "time": local_stamp(service.clock()).strftime("%H:%M:%S")}
 
     if cloud:
+        from ..manual_mail import mail_departments
+
         @app.post("/admin/manual-report")
         @staff("admin")
         def manual_report():
@@ -339,7 +341,7 @@ def create_app(runtime, secret):
                 except ValueError:
                     abort(400)
                 if (kind not in ("weekly", "monthly") or not 2000 <= day.year <= 2100
-                        or not department or department not in reports.scoped_departments(g.account)):
+                        or not department or department not in mail_departments(reports, g.account)):
                     abort(400)
                 email = runtime.config.email
                 periods = reports.periods(g.account, day.isoformat(), email["weekly_threshold"],
@@ -382,7 +384,7 @@ def create_app(runtime, secret):
             periods = reports.periods(g.account, day, runtime.config.email["weekly_threshold"],
                                       runtime.config.email["monthly_threshold"])
             return render_template("dashboard.html", day=day, metrics=metrics, periods=periods,
-                                   mail_departments=(reports.scoped_departments(g.account)
+                                   mail_departments=(mail_departments(reports, g.account)
                                                      if g.account["role"] == "admin" else []),
                                    devices={}, gate_status="offline", gate_label="云端查询模式")
         snapshot = runtime.state.snapshot()

@@ -5,7 +5,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .desk.reports import CAMPUS_DEPARTMENTS
+
 SOCKET = "/run/door-manual-mail/report.sock"
+
+
+def mail_departments(reports, account):
+    """Campus order first, then any locally named departments in the roster."""
+    return tuple(dict.fromkeys((*CAMPUS_DEPARTMENTS, *reports.scoped_departments(account))))
 
 
 def request_report(job):
@@ -29,7 +36,7 @@ class Dispatcher:
         anchor = datetime.strptime(job["day"], "%Y-%m-%d")
         if not 2000 <= anchor.year <= 2100 or kind not in ("weekly", "monthly"):
             raise ValueError
-        if not department or department not in self.mail.reports.scoped_departments({"role": "admin"}):
+        if not department or department not in mail_departments(self.mail.reports, {"role": "admin"}):
             raise ValueError
         period, _, _, threshold, _ = self.mail._period(kind, anchor)
         if threshold != job["threshold"]:
