@@ -94,37 +94,58 @@ class Notifications:
         return due
 
     def _send_kind(self, kind, period, start, end, threshold, label):
+        pending = self._recipients(start, end, threshold, scheduled=(kind, period))
         sent = []
+        for account, rows in pending:
+            status, detail = self._deliver(kind, account, rows, start, end, threshold, label)
+            self._log(kind, period, account["username"], status, detail)
+            if status == "sent":
+                sent.append(account["username"])
+        return sent
+
+    def _recipients(self, start, end, threshold, *, scheduled=None, department=None):
+        # Release the shared snapshot before SMTP or scheduled log writes.
         pending = []
-        # Mail recipients and their statistics must describe the same committed snapshot.
-        # Release the SQLite read transaction before SMTP or notification-log writes.
         with self.db.read_snapshot():
             for account in self.people.accounts():
                 if account["role"] != "counselor" or not account.get("enabled", 1):
                     continue
-                if self._already_done(kind, period, account["username"]):
+                if scheduled and self._already_done(*scheduled, account["username"]):
                     continue
                 rows = (self.reports.late_students(account, start, end, threshold)
-                        if account.get("email") else [])
+                        if department or account.get("email") else [])
+                if department:
+                    rows = [row for row in rows if row["department"] == department]
+                    if not rows:
+                        continue
+                    account = dict(account, scope_label=department + " · 辅导员负责范围")
                 pending.append((account, rows))
+        return pending
+
+    def _deliver(self, kind, account, rows, start, end, threshold, label):
+        if not account.get("email"):
+            return "no_email", "账号未设置邮箱"
+        if not rows:
+            return "skipped", "本期无达到阈值的学生"
+        subject = self._subject(kind, account, start, end, threshold, len(rows))
+        body = self._body(kind, account, rows, start, end, threshold, label)
+        try:
+            self._send(account["email"], subject, body)
+        except Exception as exc:
+            LOG.warning("发送给 %s 的晚归提醒失败：%s", account["email"], exc)
+            return "failed", str(exc)[:200]
+        return "sent", subject
+
+    def send_manual(self, kind, anchor, department):
+        if not self.config.get("enabled") or not department:
+            raise ValueError("邮件未启用或未指定学院")
+        _, start, end, threshold, label = self._period(kind, anchor)
+        pending = self._recipients(start, end, threshold, department=department)
+        result = {"sent": 0, "failed": 0, "no_email": 0}
         for account, rows in pending:
-            if not account.get("email"):
-                self._log(kind, period, account["username"], "no_email", "账号未设置邮箱")
-                continue
-            if not rows:
-                self._log(kind, period, account["username"], "skipped", "本期无达到阈值的学生")
-                continue
-            subject = self._subject(kind, account, start, end, threshold, len(rows))
-            body = self._body(kind, account, rows, start, end, threshold, label)
-            try:
-                self._send(account["email"], subject, body)
-            except Exception as exc:
-                LOG.warning("发送给 %s 的晚归提醒失败：%s", account["email"], exc)
-                self._log(kind, period, account["username"], "failed", str(exc)[:200])
-                continue
-            self._log(kind, period, account["username"], "sent", subject)
-            sent.append(account["username"])
-        return sent
+            status, _ = self._deliver(kind, account, rows, start, end, threshold, label)
+            result[status] += 1
+        return result
 
     def _already_done(self, kind, period, username):
         with self.db.connection() as db:

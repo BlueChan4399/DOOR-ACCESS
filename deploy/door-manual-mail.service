@@ -1,0 +1,24 @@
+[Unit]
+Description=Door restricted manual reports
+After=network-online.target
+
+[Service]
+User=wyt
+WorkingDirectory=/home/wyt/door-mail-service
+ExecStart=/home/wyt/door-mail-service/.venv/bin/python -B -m access_control.manual_mail
+RuntimeDirectory=door-manual-mail
+RuntimeDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+InaccessiblePaths=-/home/wyt/door-mail-service/.local/cloud-admin
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
